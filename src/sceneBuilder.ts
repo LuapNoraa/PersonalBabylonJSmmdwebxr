@@ -36,7 +36,7 @@ import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
-import { GetMmdWasmInstance, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
+import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
 import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
 import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
@@ -49,7 +49,6 @@ import { MmdStandardMaterialProxy } from
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
 import type { ISceneBuilder } from "./baseRuntime";
-import { MeterScaledMmdPhysics } from "./meterScaledMmdPhysics";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
     installWorldSpaceMmdSphereMap,
@@ -107,14 +106,16 @@ export class SceneBuilder implements ISceneBuilder {
         ]);
 
         const havokPlugin = new HavokPlugin(true, havokInstance);
-        scene.enablePhysics(new Vector3(0, -9.81, 0), havokPlugin);
+        // Keep the original MMD/Havok simulation units. XR coordinates are
+        // scaled separately through WebXRSessionManager.worldScalingFactor.
+        scene.enablePhysics(new Vector3(0, -98, 0), havokPlugin);
 
         // Use MmdPhysics to adapt Babylon Physics V2/Havok to MMD rigid bodies.
         // Keep MmdWasmRuntime for its faster WASM animation evaluation.
         const mmdRuntime = new MmdWasmRuntime(
             wasmInstance,
             scene,
-            new MeterScaledMmdPhysics(scene)
+            new MmdPhysics(scene)
         );
         mmdRuntime.register(scene);
 
@@ -181,6 +182,8 @@ export class SceneBuilder implements ISceneBuilder {
         // hide loading screen
         scene.onAfterRenderObservable.addOnce(() => engine.hideLoadingUI());
 
+        let xrWorldScalingFactor = 1;
+
         const cameraAnimationHandle = mmdCamera.createRuntimeAnimation(mmdAnimation);
         mmdCamera.setRuntimeAnimation(cameraAnimationHandle);
         mmdRuntime.addAnimatable(mmdCamera);
@@ -233,19 +236,19 @@ export class SceneBuilder implements ISceneBuilder {
                 );
             }
 
-            // Convert the full MMD coordinate hierarchy to meters so the XR
-            // world can use worldScalingFactor = 1. Place the measured bottom
-            // at y=0 so the model stands on the room floor.
-            const modelScale = targetMikuHeightMeters / modelHeightInSourceUnits;
-            mmdRoot.scaling.setAll(modelScale);
-            mmdRoot.position.y = -minimumY * modelScale;
-            mmdRoot.position.z = mmdRootForwardDistanceUnits * modelScale;
+            // Preserve the native MMD model scale for Havok. Babylon-MMD
+            // warns that scaling the root node can change physics behavior.
+            // Instead, map one real-world meter to this many MMD scene units.
+            xrWorldScalingFactor = modelHeightInSourceUnits / targetMikuHeightMeters;
+            mmdRoot.scaling.setAll(1);
+            mmdRoot.position.y = -minimumY;
+            mmdRoot.position.z = mmdRootForwardDistanceUnits;
 
             console.info(
                 `[ModelScale] Geometry meshes: ${geometryMeshCount}, vertices: ${totalVertexCount}. ` +
                 `Source bounds Y: ${minimumY.toFixed(3)} to ${maximumY.toFixed(3)} (${modelHeightInSourceUnits.toFixed(3)} units); ` +
                 `target height: ${targetMikuHeightMeters.toFixed(2)} m; ` +
-                `uniform scale: ${modelScale.toFixed(5)}.`
+                `XR world scaling: ${xrWorldScalingFactor.toFixed(5)} MMD units/m.`
             );
 
             const mmdModel = mmdRuntime.createMmdModel(modelMesh, {
@@ -257,10 +260,9 @@ export class SceneBuilder implements ISceneBuilder {
             mmdModel.setRuntimeAnimation(modelAnimationHandle);
 
             // Evaluate frame 0 before the first scene render so the model is
-            // not left in its bind (T/A) pose. Then queue a Havok reset so its
-            // rigid bodies are initialized from that evaluated animation pose.
+            // not left in its bind (T/A) pose. The runtime automatically queues
+            // a physics reset when playback starts from frame 0 in XR.
             await mmdRuntime.seekAnimation(0, true);
-            mmdRuntime.initializeMmdModelPhysics(mmdModel);
 
             // make sure directional light follow the model
             const bodyBone = mmdModel.runtimeBones.find((bone) => bone.name === "センター");
@@ -271,7 +273,7 @@ export class SceneBuilder implements ISceneBuilder {
                 if ((frameCounter += 1) & 1) return;
                 bodyBone!.getWorldMatrixToRef(boneWorldMatrix).multiplyToRef(modelMesh.getWorldMatrix(), boneWorldMatrix);
                 boneWorldMatrix.getTranslationToRef(directionalLight.position);
-                directionalLight.position.y -= mmdRootForwardDistanceUnits * modelScale;
+                directionalLight.position.y -= mmdRootForwardDistanceUnits;
             });
         }
 
@@ -341,7 +343,10 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const sessionManager = webXrExperience.baseExperience.sessionManager;
 
-                sessionManager.worldScalingFactor = 1;
+                sessionManager.worldScalingFactor = xrWorldScalingFactor;
+                console.info(
+                    `[WebXR] World scaling: ${xrWorldScalingFactor.toFixed(5)} MMD units per meter.`
+                );
 
                 sessionManager.onXRSessionInit.add(() => {
                     immersiveArActive = true;
