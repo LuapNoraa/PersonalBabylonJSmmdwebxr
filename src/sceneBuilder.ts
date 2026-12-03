@@ -189,45 +189,61 @@ export class SceneBuilder implements ISceneBuilder {
             modelMesh.parent = mmdRoot;
 
             // The MMD root mesh is an empty container for multi-geometry BPMX
-            // models. Measure its metadata meshes instead of the root's bounds.
+            // models. Measure the actual position vertices on its metadata meshes.
+            // Do not use getBoundingInfo(): babylon-mmd adds a default 10-unit
+            // bounding-box margin for animated meshes, which would make Miku
+            // appear much smaller when converting the bounds to meters.
             let minimumY = Number.POSITIVE_INFINITY;
             let maximumY = Number.NEGATIVE_INFINITY;
             let geometryMeshCount = 0;
             let totalVertexCount = 0;
+            const worldPosition = new Vector3();
 
             for (const geometryMesh of modelMesh.metadata.meshes) {
-                const vertexCount = geometryMesh.getTotalVertices();
-                if (vertexCount === 0) continue;
+                const positions = geometryMesh.getVerticesData("position");
+                if (positions === null || positions.length < 3) continue;
 
-                geometryMesh.computeWorldMatrix(true);
-                const boundingBox = geometryMesh.getBoundingInfo().boundingBox;
-                minimumY = Math.min(minimumY, boundingBox.minimumWorld.y);
-                maximumY = Math.max(maximumY, boundingBox.maximumWorld.y);
+                const worldMatrix = geometryMesh.computeWorldMatrix(true);
+                for (let index = 0; index + 2 < positions.length; index += 3) {
+                    Vector3.TransformCoordinatesFromFloatsToRef(
+                        positions[index],
+                        positions[index + 1],
+                        positions[index + 2],
+                        worldMatrix,
+                        worldPosition
+                    );
+                    minimumY = Math.min(minimumY, worldPosition.y);
+                    maximumY = Math.max(maximumY, worldPosition.y);
+                    totalVertexCount += 1;
+                }
+
                 geometryMeshCount += 1;
-                totalVertexCount += vertexCount;
             }
 
             const modelHeightInSourceUnits = maximumY - minimumY;
             if (
                 geometryMeshCount === 0 ||
+                totalVertexCount === 0 ||
                 !Number.isFinite(modelHeightInSourceUnits) ||
                 modelHeightInSourceUnits <= 0
             ) {
                 throw new Error(
-                    `Cannot determine MMD model height: ${geometryMeshCount} geometry meshes, ` +
+                    `Cannot determine MMD model height from vertex data: ${geometryMeshCount} geometry meshes, ` +
                     `${totalVertexCount} vertices, height ${modelHeightInSourceUnits}.`
                 );
             }
 
             // Convert the full MMD coordinate hierarchy to meters so the XR
-            // world can use worldScalingFactor = 1.
+            // world can use worldScalingFactor = 1. Place the measured bottom
+            // at y=0 so the model stands on the room floor.
             const modelScale = targetMikuHeightMeters / modelHeightInSourceUnits;
             mmdRoot.scaling.setAll(modelScale);
+            mmdRoot.position.y = -minimumY * modelScale;
             mmdRoot.position.z = mmdRootForwardDistanceUnits * modelScale;
 
             console.info(
                 `[ModelScale] Geometry meshes: ${geometryMeshCount}, vertices: ${totalVertexCount}. ` +
-                `Source height: ${modelHeightInSourceUnits.toFixed(3)} units; ` +
+                `Source bounds Y: ${minimumY.toFixed(3)} to ${maximumY.toFixed(3)} (${modelHeightInSourceUnits.toFixed(3)} units); ` +
                 `target height: ${targetMikuHeightMeters.toFixed(2)} m; ` +
                 `uniform scale: ${modelScale.toFixed(5)}.`
             );
@@ -239,6 +255,12 @@ export class SceneBuilder implements ISceneBuilder {
             });
             const modelAnimationHandle = mmdModel.createRuntimeAnimation(mmdAnimation);
             mmdModel.setRuntimeAnimation(modelAnimationHandle);
+
+            // Evaluate frame 0 before the first scene render so the model is
+            // not left in its bind (T/A) pose. Then queue a Havok reset so its
+            // rigid bodies are initialized from that evaluated animation pose.
+            await mmdRuntime.seekAnimation(0, true);
+            mmdRuntime.initializeMmdModelPhysics(mmdModel);
 
             // make sure directional light follow the model
             const bodyBone = mmdModel.runtimeBones.find((bone) => bone.name === "センター");
