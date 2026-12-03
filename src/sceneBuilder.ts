@@ -48,9 +48,8 @@ import { MmdStandardMaterialProxy } from
     "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
-import { MeterScaledMmdPhysics } from "./meterScaledMmdPhysics";
-
 import type { ISceneBuilder } from "./baseRuntime";
+import { MeterScaledMmdPhysics } from "./meterScaledMmdPhysics";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
     installWorldSpaceMmdSphereMap,
