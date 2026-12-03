@@ -30,8 +30,8 @@ import { LoadAssetContainerAsync} from "@babylonjs/core/Loading/sceneLoader";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
-import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import { PhysicsMotionType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
+import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import { PhysicsBody } from "@babylonjs/core/Physics/v2/physicsBody";
 import { PhysicsShapeSphere } from "@babylonjs/core/Physics/v2/physicsShape";
 import { RegisterColorCurves } from "@babylonjs/core/pure";
@@ -319,6 +319,15 @@ export class SceneBuilder implements ISceneBuilder {
                         sessionMode: "immersive-ar",
                         referenceSpaceType: "local-floor"
                     },
+                    handSupportOptions: {
+                        jointMeshes: {
+                            enablePhysics: true,
+                            physicsProps: {
+                                friction: 0.45,
+                                restitution: 0
+                            }
+                        }
+                    },
                     outputCanvasOptions: {
                         canvasOptions: {
                             framebufferScaleFactor: 1,
@@ -347,27 +356,7 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const sessionManager = webXrExperience.baseExperience.sessionManager;
 
-                // Tracked hands use Babylon's joint spheres as kinematic physics
-                // bodies. They only exist when the runtime supplies hand tracking.
-                try {
-                    featuresManager.enableFeature(
-                        WebXRFeatureName.HAND_TRACKING,
-                        "latest",
-                        {
-                            xrInput: webXrExperience.input,
-                            jointMeshes: {
-                                enablePhysics: true,
-                                physicsProps: {
-                                    friction: 0.45,
-                                    restitution: 0
-                                }
-                            }
-                        }
-                    );
-                    console.info("[XR Collision] Hand-joint physics enabled.");
-                } catch (error) {
-                    console.info("[XR Collision] Hand tracking unavailable; controller collision remains enabled.", error);
-                }
+                console.info("[XR Collision] Hand-joint physics requested when hand tracking is supported.");
 
                 // Head and controller collision proxies are animated (kinematic)
                 // bodies. Their target transforms are driven by XR tracking, so
@@ -399,6 +388,8 @@ export class SceneBuilder implements ISceneBuilder {
                 const controllerProxies = new Map<object, TransformNode>();
 
                 scene.onBeforeRenderObservable.add(() => {
+                    if (!immersiveArActive) return;
+
                     const xrCamera = webXrExperience.baseExperience.camera;
                     const headPosition = xrCamera.globalPosition;
                     headBody.setTargetTransform(headPosition, Quaternion.Identity());
