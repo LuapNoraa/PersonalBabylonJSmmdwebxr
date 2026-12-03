@@ -526,8 +526,7 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const registeredFeatures = WebXRFeaturesManager.GetAvailableFeatures();
                 const customFeatureNames = new Set<string>([
-                    WebXRFeatureName.HAND_TRACKING,
-                    WebXRFeatureName.LAYERS
+                    WebXRFeatureName.HAND_TRACKING
                 ]);
                 const featureHeading = document.createElement("div");
                 featureHeading.textContent = "Babylon WebXR modules";
