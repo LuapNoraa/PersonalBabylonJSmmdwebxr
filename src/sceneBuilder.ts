@@ -36,7 +36,7 @@ import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
-import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
+import { GetMmdWasmInstance, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
 import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
 import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
@@ -48,12 +48,17 @@ import { MmdStandardMaterialProxy } from
     "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
+import { MeterScaledMmdPhysics } from "./meterScaledMmdPhysics";
+
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
     installWorldSpaceMmdSphereMap,
     type MmdSphereMapMode,
     setMmdSphereMapMode} from "./worldSpaceMmdSphereMap";
+
+const TARGET_MIKU_HEIGHT_METERS = 1.58;
+const MMD_ROOT_FORWARD_DISTANCE_UNITS = 10;
 
 export class SceneBuilder implements ISceneBuilder {
     public async build(canvas: HTMLCanvasElement, engine: AbstractEngine): Promise<Scene> {
@@ -70,7 +75,6 @@ export class SceneBuilder implements ISceneBuilder {
 
 
         const mmdRoot = new TransformNode("mmdRoot", scene);
-        mmdRoot.position.z = 10;
 
         // mmd camera for play mmd camera animation
         const mmdCamera = new MmdCamera("mmdCamera", new Vector3(0, 10, 0), scene);
@@ -104,14 +108,14 @@ export class SceneBuilder implements ISceneBuilder {
         ]);
 
         const havokPlugin = new HavokPlugin(true, havokInstance);
-        scene.enablePhysics(new Vector3(0, -98, 0), havokPlugin);
+        scene.enablePhysics(new Vector3(0, -9.81, 0), havokPlugin);
 
         // Use MmdPhysics to adapt Babylon Physics V2/Havok to MMD rigid bodies.
         // Keep MmdWasmRuntime for its faster WASM animation evaluation.
         const mmdRuntime = new MmdWasmRuntime(
             wasmInstance,
             scene,
-            new MmdPhysics(scene)
+            new MeterScaledMmdPhysics(scene)
         );
         mmdRuntime.register(scene);
 
@@ -184,6 +188,25 @@ export class SceneBuilder implements ISceneBuilder {
 
         {
             modelMesh.parent = mmdRoot;
+            modelMesh.refreshBoundingInfo();
+
+            const modelBounds = modelMesh.getBoundingInfo().boundingBox;
+            const modelHeightInSourceUnits = modelBounds.maximum.y - modelBounds.minimum.y;
+            if (!Number.isFinite(modelHeightInSourceUnits) || modelHeightInSourceUnits <= 0) {
+                throw new Error(`Cannot determine MMD model height from bounds: ${modelHeightInSourceUnits}`);
+            }
+
+            // Convert the full MMD coordinate hierarchy to meters so the XR
+            // world can use worldScalingFactor = 1.
+            const modelScale = TARGET_MIKU_HEIGHT_METERS / modelHeightInSourceUnits;
+            mmdRoot.scaling.setAll(modelScale);
+            mmdRoot.position.z = MMD_ROOT_FORWARD_DISTANCE_UNITS * modelScale;
+
+            console.info(
+                `[ModelScale] Source height: ${modelHeightInSourceUnits.toFixed(3)} units; ` +
+                `target height: ${TARGET_MIKU_HEIGHT_METERS.toFixed(2)} m; ` +
+                `uniform scale: ${modelScale.toFixed(5)}.`
+            );
 
             const mmdModel = mmdRuntime.createMmdModel(modelMesh, {
                 trimMetadata: false,
@@ -202,7 +225,7 @@ export class SceneBuilder implements ISceneBuilder {
                 if ((frameCounter += 1) & 1) return;
                 bodyBone!.getWorldMatrixToRef(boneWorldMatrix).multiplyToRef(modelMesh.getWorldMatrix(), boneWorldMatrix);
                 boneWorldMatrix.getTranslationToRef(directionalLight.position);
-                directionalLight.position.y -= 10;
+                directionalLight.position.y -= MMD_ROOT_FORWARD_DISTANCE_UNITS * modelScale;
             });
         }
 
@@ -272,7 +295,7 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const sessionManager = webXrExperience.baseExperience.sessionManager;
 
-                sessionManager.worldScalingFactor = 12.5;
+                sessionManager.worldScalingFactor = 1;
 
                 sessionManager.onXRSessionInit.add(() => {
                     immersiveArActive = true;
