@@ -377,7 +377,7 @@ export class SceneBuilder implements ISceneBuilder {
                 const controllerProxies = new Map<object, TransformNode>();
                 let headCollisionEnabled = true;
                 let controllerCollisionEnabled = true;
-                let handCollisionEnabled = true;
+                let handCollisionEnabled = false;
 
                 scene.onBeforeRenderObservable.add(() => {
                     if (!immersiveArActive) return;
@@ -482,6 +482,7 @@ export class SceneBuilder implements ISceneBuilder {
                     checkbox.addEventListener("change", () => {
                         try {
                             onToggle(checkbox.checked);
+                            status.textContent = checkbox.checked ? "Enabled" : "Disabled";
                         } catch (error) {
                             checkbox.checked = !checkbox.checked;
                             status.textContent = error instanceof Error ? error.message : "Unavailable";
