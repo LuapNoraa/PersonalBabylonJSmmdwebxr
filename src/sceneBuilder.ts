@@ -20,6 +20,7 @@ import "@babylonjs/loaders";
 import "babylon-mmd/esm/Loader/mmdModelLoader";
 
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
+import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
@@ -32,7 +33,7 @@ import { Scene } from "@babylonjs/core/scene";
 import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 // import { ShowInspector } from "@babylonjs/inspector";
-import { GetMmdWasmInstance, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
+import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
 import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
 import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
@@ -43,6 +44,7 @@ import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
 import { MmdStandardMaterialProxy } from
     "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
+import HavokPhysics from "@babylonjs/havok";
 
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
@@ -93,9 +95,22 @@ export class SceneBuilder implements ISceneBuilder {
         directionalLight.intensity = 0.6;
         directionalLight.shadowEnabled = false;
 
-        // create mmd runtime (physics intentionally disabled for performance)
-        const wasmInstance = await GetMmdWasmInstance(new MmdWasmInstanceTypeMR());
-        const mmdRuntime = new MmdWasmRuntime(wasmInstance, scene);
+        // Initialize Havok and the MMD WASM runtime in parallel.
+        const [havokInstance, wasmInstance] = await Promise.all([
+            HavokPhysics(),
+            GetMmdWasmInstance(new MmdWasmInstanceTypeMR())
+        ]);
+
+        const havokPlugin = new HavokPlugin(true, havokInstance);
+        scene.enablePhysics(new Vector3(0, -98, 0), havokPlugin);
+
+        // Use MmdPhysics to adapt Babylon Physics V2/Havok to MMD rigid bodies.
+        // Keep MmdWasmRuntime for its faster WASM animation evaluation.
+        const mmdRuntime = new MmdWasmRuntime(
+            wasmInstance,
+            scene,
+            new MmdPhysics(scene)
+        );
         mmdRuntime.register(scene);
 
         // set audio player (XR entry music)
@@ -170,7 +185,7 @@ export class SceneBuilder implements ISceneBuilder {
 
             const mmdModel = mmdRuntime.createMmdModel(modelMesh, {
                 trimMetadata: false,
-                buildPhysics: false,
+                buildPhysics: true,
                 materialProxyConstructor: MmdStandardMaterialProxy
             });
             const modelAnimationHandle = mmdModel.createRuntimeAnimation(mmdAnimation);
