@@ -45,7 +45,7 @@ import { MmdStandardMaterialProxy } from
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
 import type { ISceneBuilder } from "./baseRuntime";
-import { PerformanceProfiler } from "./performanceProfiler";
+// import { PerformanceProfiler } from "./performanceProfiler";
 import {
     installWorldSpaceMmdSphereMap,
     type MmdSphereMapMode,
@@ -66,7 +66,7 @@ export class SceneBuilder implements ISceneBuilder {
 
 
         const mmdRoot = new TransformNode("mmdRoot", scene);
-        mmdRoot.position.z = 2.5;
+        mmdRoot.position.z = 10;
 
         // mmd camera for play mmd camera animation
         const mmdCamera = new MmdCamera("mmdCamera", new Vector3(0, 10, 0), scene);
@@ -101,8 +101,7 @@ export class SceneBuilder implements ISceneBuilder {
         // set audio player (XR entry music)
         const audioPlayer = new StreamAudioPlayer(scene);
         audioPlayer.preservesPitch = false;
-        // you need to get this file by yourself from https://youtu.be/y__uZETTuL8
-        audioPlayer.source = "res/private_test/motion/melancholy_night/melancholy_night.mp3";
+        audioPlayer.source = "res/private_test/motion/Monitoring.wav";
         mmdRuntime.setAudioPlayer(audioPlayer);
 
         // create youtube like player control
@@ -127,7 +126,7 @@ export class SceneBuilder implements ISceneBuilder {
         const bvmdLoader = new BvmdLoader(scene);
 
         // you need to get this file by yourself from https://www.nicovideo.jp/watch/sm41164308
-        promises.push(bvmdLoader.loadAsync("motion", "res/private_test/motion/melancholy_night/motion.bvmd",
+        promises.push(bvmdLoader.loadAsync("motion", "res/private_test/motion/Monitoring.bvmd",
             (event) => updateLoadingText(0, `Loading motion... ${event.loaded}/${event.total} (${Math.floor(event.loaded * 100 / event.total)}%)`))
         );
 
@@ -199,13 +198,13 @@ export class SceneBuilder implements ISceneBuilder {
                 const mesh = meshes[i];
                 mesh.doNotSyncBoundingInfo = true;
                 mesh.isPickable = false;
-                mesh.alwaysSelectAsActiveMesh = true;
+                // mesh.alwaysSelectAsActiveMesh = true;
             }
 
             scene.skipPointerMovePicking = true;
             scene.skipPointerDownPicking = true;
             scene.skipPointerUpPicking = true;
-            scene.skipFrustumClipping = true;
+            // scene.skipFrustumClipping = true;
             scene.blockMaterialDirtyMechanism = true;
         });
 
@@ -241,35 +240,56 @@ export class SceneBuilder implements ISceneBuilder {
 
                 console.info("[WebXR] Immersive AR initialized.");
 
-                const featuresManager =
-                    webXrExperience.baseExperience.featuresManager;
+                const featuresManager = webXrExperience.baseExperience.featuresManager;
 
-                // Enable XR Layers (required for the WebGPU XR path).
-                featuresManager.enableFeature(WebXRFeatureName.LAYERS, "latest");
+                // WebGPU XR requires the Layers feature.
+                // For WebGL, retain the default XRWebGLLayer path while testing
+                // the framebuffer persistence issue.
+                if (engine.isWebGPU) {
+                    featuresManager.enableFeature(WebXRFeatureName.LAYERS, "latest");
+                } else {
+                    console.info(
+                        "[WebXR] WebGL backend: using default XRWebGLLayer; Layers feature disabled."
+                    );
+                }
 
-                const sessionManager =
-                    webXrExperience.baseExperience.sessionManager;
+                const sessionManager = webXrExperience.baseExperience.sessionManager;
 
                 sessionManager.worldScalingFactor = 12.5;
 
                 sessionManager.onXRSessionInit.add(() => {
                     immersiveArActive = true;
                     cameraToggleButton.hidden = true;
+                    sphereMapSelect.value = "World-anchored XR";
                     setMmdSphereMapMode("world-anchored");
+                    sessionManager.updateTargetFrameRate(120);
 
                     scene.clearColor = new Color4(0, 0, 0, 0);
 
-                    if (sessionManager.isFixedFoveationSupported) {
-                        sessionManager.fixedFoveation = 1;
-                    }
+                    // window.mmdProfiler = new PerformanceProfiler(scene);
 
-                    window.mmdProfiler = new PerformanceProfiler(scene);
+                    const session = webXrExperience.baseExperience.sessionManager.session;
+                    const layer = session?.renderState.baseLayer;
+
+                    console.log("[AA] XR layer antialias:", layer?.antialias);
 
                     mmdRuntime.playAnimation();
 
                     scene.activeCameras = [
                         webXrExperience.baseExperience.camera
                     ];
+                });
+
+                sessionManager.onXRFrameObservable.addOnce ((xrFrame) => {
+                    const state = xrFrame.session.renderState;
+                    const layer = state.baseLayer;
+                    if (sessionManager.isFixedFoveationSupported) {
+                        sessionManager.fixedFoveation = 1;
+                    }
+
+                    console.log("[AA] Base layer:", layer);
+                    console.log("[AA] Base layer antialias:", layer?.antialias);
+                    console.log("[AA] XR layers:", state.layers);
                 });
 
                 sessionManager.onXRSessionEnded.add(() => {
@@ -279,8 +299,8 @@ export class SceneBuilder implements ISceneBuilder {
                     cameraToggleButton.hidden = false;
 
                     scene.clearColor = new Color4(0.95, 0.95, 0.95, 1.0);
-                    window.mmdProfiler?.exportCsv();
-                    window.mmdProfiler?.dispose();
+                    // window.mmdProfiler?.exportCsv();
+                    // window.mmdProfiler?.dispose();
 
                     scene.activeCameras = [mmdCamera];
                 });
@@ -335,7 +355,7 @@ export class SceneBuilder implements ISceneBuilder {
         sphereMapSelect.style.right = "10px";
         sphereMapSelect.style.zIndex = "1000";
         sphereMapSelect.style.padding = "6px 8px";
-        sphereMapSelect.style.background = "rgba(0, 0, 0, 0.75)";
+        sphereMapSelect.style.background = "rgba(0, 0, 0, 0.2)";
         sphereMapSelect.style.color = "#fff";
         sphereMapSelect.style.border = "1px solid rgba(255,255,255,0.6)";
         sphereMapSelect.style.borderRadius = "4px";
