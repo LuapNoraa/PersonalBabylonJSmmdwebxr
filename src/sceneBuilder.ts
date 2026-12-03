@@ -20,7 +20,6 @@ import "@babylonjs/loaders";
 import "babylon-mmd/esm/Loader/mmdModelLoader";
 
 import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
-import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
@@ -28,10 +27,12 @@ import { LoadAssetContainerAsync} from "@babylonjs/core/Loading/sceneLoader";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
+import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
 import { RegisterColorCurves } from "@babylonjs/core/pure";
 import { Scene } from "@babylonjs/core/scene";
 import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
+import HavokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
@@ -44,7 +45,6 @@ import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
 import { MmdStandardMaterialProxy } from
     "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
-import HavokPhysics from "@babylonjs/havok";
 
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
