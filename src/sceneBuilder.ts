@@ -36,7 +36,7 @@ import { PhysicsBody } from "@babylonjs/core/Physics/v2/physicsBody";
 import { PhysicsShapeSphere } from "@babylonjs/core/Physics/v2/physicsShape";
 import { RegisterColorCurves } from "@babylonjs/core/pure";
 import { Scene } from "@babylonjs/core/scene";
-import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
+import { WebXRFeatureName, WebXRFeaturesManager } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
@@ -319,15 +319,6 @@ export class SceneBuilder implements ISceneBuilder {
                         sessionMode: "immersive-ar",
                         referenceSpaceType: "local-floor"
                     },
-                    handSupportOptions: {
-                        jointMeshes: {
-                            enablePhysics: true,
-                            physicsProps: {
-                                friction: 0.45,
-                                restitution: 0
-                            }
-                        }
-                    },
                     outputCanvasOptions: {
                         canvasOptions: {
                             framebufferScaleFactor: 1,
@@ -356,13 +347,11 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const sessionManager = webXrExperience.baseExperience.sessionManager;
 
-                console.info("[XR Collision] Hand-joint physics requested when hand tracking is supported.");
-
                 // Head and controller collision proxies are animated (kinematic)
                 // bodies. Their target transforms are driven by XR tracking, so
                 // they push MMD rigid bodies without being pushed around.
                 const headProxy = new TransformNode("xrHeadCollisionProxy", scene);
-                const headBody = new PhysicsBody(
+                let headBody = new PhysicsBody(
                     headProxy,
                     PhysicsMotionType.ANIMATED,
                     false,
@@ -386,14 +375,20 @@ export class SceneBuilder implements ISceneBuilder {
 
                 const controllerBodies = new Map<TransformNode, PhysicsBody>();
                 const controllerProxies = new Map<object, TransformNode>();
+                let headCollisionEnabled = true;
+                let controllerCollisionEnabled = true;
+                let handCollisionEnabled = true;
 
                 scene.onBeforeRenderObservable.add(() => {
                     if (!immersiveArActive) return;
 
                     const xrCamera = webXrExperience.baseExperience.camera;
                     const headPosition = xrCamera.globalPosition;
-                    headBody.setTargetTransform(headPosition, Quaternion.Identity());
+                    if (headCollisionEnabled) {
+                        headBody.setTargetTransform(headPosition, Quaternion.Identity());
+                    }
 
+                    if (!controllerCollisionEnabled) return;
                     for (const controller of webXrExperience.input.controllers) {
                         const grip = controller.grip;
                         if (!grip) continue;
@@ -424,6 +419,151 @@ export class SceneBuilder implements ISceneBuilder {
                         }
                     }
                 });
+
+                // WebXR feature and interaction controls. The list is generated
+                // from Babylon's registered feature modules; unsupported modules
+                // are reported when the user attempts to enable them.
+                const featurePanel = document.createElement("section");
+                featurePanel.setAttribute("aria-label", "WebXR features");
+                Object.assign(featurePanel.style, {
+                    position: "fixed",
+                    top: "88px",
+                    right: "10px",
+                    zIndex: "1001",
+                    width: "min(300px, calc(100vw - 20px))",
+                    maxHeight: "min(65vh, 520px)",
+                    overflowY: "auto",
+                    padding: "10px",
+                    color: "#fff",
+                    background: "rgba(12, 16, 24, 0.88)",
+                    border: "1px solid rgba(255,255,255,0.28)",
+                    borderRadius: "8px",
+                    font: "12px/1.4 sans-serif",
+                    boxSizing: "border-box"
+                });
+
+                const panelTitle = document.createElement("div");
+                panelTitle.textContent = "WebXR features";
+                Object.assign(panelTitle.style, {
+                    fontSize: "14px",
+                    fontWeight: "700",
+                    marginBottom: "8px"
+                });
+                featurePanel.appendChild(panelTitle);
+
+                const addFeatureToggle = (
+                    label: string,
+                    enabled: boolean,
+                    onToggle: (checked: boolean) => void,
+                    statusText = "App feature"
+                ): void => {
+                    const row = document.createElement("label");
+                    Object.assign(row.style, {
+                        display: "grid",
+                        gridTemplateColumns: "18px 1fr",
+                        columnGap: "7px",
+                        alignItems: "start",
+                        padding: "5px 0",
+                        borderTop: "1px solid rgba(255,255,255,0.12)",
+                        cursor: "pointer"
+                    });
+                    const checkbox = document.createElement("input");
+                    checkbox.type = "checkbox";
+                    checkbox.checked = enabled;
+                    checkbox.style.margin = "2px 0 0";
+                    const textContainer = document.createElement("span");
+                    const name = document.createElement("span");
+                    name.textContent = label;
+                    name.style.display = "block";
+                    const status = document.createElement("small");
+                    status.textContent = statusText;
+                    status.style.opacity = "0.7";
+                    textContainer.append(name, status);
+                    checkbox.addEventListener("change", () => {
+                        try {
+                            onToggle(checkbox.checked);
+                        } catch (error) {
+                            checkbox.checked = !checkbox.checked;
+                            status.textContent = error instanceof Error ? error.message : "Unavailable";
+                            console.info(`[WebXR Feature] ${label} could not be changed.`, error);
+                        }
+                    });
+                    row.append(checkbox, textContainer);
+                    featurePanel.appendChild(row);
+                };
+
+                addFeatureToggle("Head collision", headCollisionEnabled, (enabled) => {
+                    headCollisionEnabled = enabled;
+                    headBody.shape = enabled ? headShape : null;
+                }, "Kinematic head sphere · 13 cm");
+
+                addFeatureToggle("Controller collision", controllerCollisionEnabled, (enabled) => {
+                    controllerCollisionEnabled = enabled;
+                    for (const body of controllerBodies.values()) {
+                        body.shape = enabled ? controllerShape : null;
+                    }
+                }, "Kinematic controller spheres");
+
+                addFeatureToggle("Hand-joint collision", handCollisionEnabled, (enabled) => {
+                    if (enabled) {
+                        featuresManager.enableFeature(
+                            WebXRFeatureName.HAND_TRACKING,
+                            "latest",
+                            {
+                                xrInput: webXrExperience.input,
+                                jointMeshes: {
+                                    enablePhysics: true,
+                                    physicsProps: { friction: 0.45, restitution: 0 }
+                                }
+                            }
+                        );
+                    } else {
+                        featuresManager.disableFeature(WebXRFeatureName.HAND_TRACKING);
+                    }
+                    handCollisionEnabled = enabled;
+                }, "Tracked finger and palm joints");
+
+                const registeredFeatures = WebXRFeaturesManager.GetAvailableFeatures();
+                const customFeatureNames = new Set<string>([
+                    WebXRFeatureName.HAND_TRACKING,
+                    WebXRFeatureName.LAYERS
+                ]);
+                const featureHeading = document.createElement("div");
+                featureHeading.textContent = "Babylon WebXR modules";
+                Object.assign(featureHeading.style, {
+                    fontWeight: "700",
+                    marginTop: "10px",
+                    paddingTop: "8px",
+                    borderTop: "1px solid rgba(255,255,255,0.25)"
+                });
+                featurePanel.appendChild(featureHeading);
+
+                for (const featureName of registeredFeatures) {
+                    if (customFeatureNames.has(featureName)) continue;
+                    const initiallyEnabled = featuresManager.getEnabledFeatures().includes(featureName);
+                    addFeatureToggle(featureName, initiallyEnabled, (enabled) => {
+                        if (featureName === WebXRFeatureName.LAYERS && !engine.isWebGPU) {
+                            throw new Error("Disabled for the current WebGL renderer");
+                        }
+                        if (enabled) {
+                            const feature = featuresManager.enableFeature(
+                                featureName as never,
+                                "latest",
+                                undefined,
+                                true,
+                                false
+                            );
+                            if (!feature.isCompatible()) {
+                                featuresManager.disableFeature(featureName);
+                                throw new Error("Not supported by this browser/runtime");
+                            }
+                        } else if (!featuresManager.disableFeature(featureName)) {
+                            throw new Error("Could not disable this feature");
+                        }
+                    }, initiallyEnabled ? "Enabled" : "Available to try");
+                }
+
+                document.body.appendChild(featurePanel);
 
                 sessionManager.worldScalingFactor = xrWorldScalingFactor;
                 console.info(
