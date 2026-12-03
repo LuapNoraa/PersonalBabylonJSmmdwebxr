@@ -7,6 +7,7 @@ import "@babylonjs/core/Physics/joinedPhysicsEngineComponent";
 import "@babylonjs/core/Materials/Node/Blocks";
 // WebGPU-backed WebXR requires the WebXR Layers feature to be registered.
 import "@babylonjs/core/XR/features/WebXRLayers.js";
+import "@babylonjs/core/XR/features/WebXRHandTracking.js";
 // if your model has .tga texture, uncomment following line.
 // import "@babylonjs/core/Materials/Textures/Loaders/tgaTextureLoader";
 // for load .bpmx file, we need to import following module.
@@ -27,9 +28,12 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { LoadAssetContainerAsync} from "@babylonjs/core/Loading/sceneLoader";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
-import { Matrix, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
+import { PhysicsMotionType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
+import { PhysicsBody } from "@babylonjs/core/Physics/v2/physicsBody";
+import { PhysicsShapeSphere } from "@babylonjs/core/Physics/v2/physicsShape";
 import { RegisterColorCurves } from "@babylonjs/core/pure";
 import { Scene } from "@babylonjs/core/scene";
 import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
@@ -342,6 +346,93 @@ export class SceneBuilder implements ISceneBuilder {
                 }
 
                 const sessionManager = webXrExperience.baseExperience.sessionManager;
+
+                // Tracked hands use Babylon's joint spheres as kinematic physics
+                // bodies. They only exist when the runtime supplies hand tracking.
+                try {
+                    featuresManager.enableFeature(
+                        WebXRFeatureName.HAND_TRACKING,
+                        "latest",
+                        {
+                            xrInput: webXrExperience.input,
+                            jointMeshes: {
+                                enablePhysics: true,
+                                physicsProps: {
+                                    friction: 0.45,
+                                    restitution: 0
+                                }
+                            }
+                        }
+                    );
+                    console.info("[XR Collision] Hand-joint physics enabled.");
+                } catch (error) {
+                    console.info("[XR Collision] Hand tracking unavailable; controller collision remains enabled.", error);
+                }
+
+                // Head and controller collision proxies are animated (kinematic)
+                // bodies. Their target transforms are driven by XR tracking, so
+                // they push MMD rigid bodies without being pushed around.
+                const headProxy = new TransformNode("xrHeadCollisionProxy", scene);
+                const headBody = new PhysicsBody(
+                    headProxy,
+                    PhysicsMotionType.ANIMATED,
+                    false,
+                    scene
+                );
+                const headShape = new PhysicsShapeSphere(
+                    Vector3.Zero(),
+                    0.13 * xrWorldScalingFactor,
+                    scene
+                );
+                headShape.material = { friction: 0.45, restitution: 0 };
+                headBody.shape = headShape;
+                headBody.setMassProperties({ mass: 0 });
+
+                const controllerShape = new PhysicsShapeSphere(
+                    Vector3.Zero(),
+                    0.055 * xrWorldScalingFactor,
+                    scene
+                );
+                controllerShape.material = { friction: 0.45, restitution: 0 };
+
+                const controllerBodies = new Map<TransformNode, PhysicsBody>();
+                const controllerProxies = new Map<object, TransformNode>();
+
+                scene.onBeforeRenderObservable.add(() => {
+                    const xrCamera = webXrExperience.baseExperience.camera;
+                    const headPosition = xrCamera.globalPosition;
+                    headBody.setTargetTransform(headPosition, Quaternion.Identity());
+
+                    for (const controller of webXrExperience.input.controllers) {
+                        const grip = controller.grip;
+                        if (!grip) continue;
+
+                        let proxy = controllerProxies.get(controller);
+                        let body: PhysicsBody | undefined;
+                        if (!proxy) {
+                            proxy = new TransformNode("xrControllerCollisionProxy", scene);
+                            body = new PhysicsBody(
+                                proxy,
+                                PhysicsMotionType.ANIMATED,
+                                false,
+                                scene
+                            );
+                            body.shape = controllerShape;
+                            body.setMassProperties({ mass: 0 });
+                            controllerProxies.set(controller, proxy);
+                            controllerBodies.set(proxy, body);
+                        } else {
+                            body = controllerBodies.get(proxy);
+                        }
+
+                        if (body) {
+                            body.setTargetTransform(
+                                grip.getAbsolutePosition(),
+                                Quaternion.Identity()
+                            );
+                        }
+                    }
+                });
 
                 sessionManager.worldScalingFactor = xrWorldScalingFactor;
                 console.info(
