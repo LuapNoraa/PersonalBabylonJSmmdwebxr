@@ -56,8 +56,8 @@ import {
     type MmdSphereMapMode,
     setMmdSphereMapMode} from "./worldSpaceMmdSphereMap";
 
-const TARGET_MIKU_HEIGHT_METERS = 1.58;
-const MMD_ROOT_FORWARD_DISTANCE_UNITS = 10;
+const targetMikuHeightMeters = 1.58;
+const mmdRootForwardDistanceUnits = 10;
 
 export class SceneBuilder implements ISceneBuilder {
     public async build(canvas: HTMLCanvasElement, engine: AbstractEngine): Promise<Scene> {
@@ -187,23 +187,48 @@ export class SceneBuilder implements ISceneBuilder {
 
         {
             modelMesh.parent = mmdRoot;
-            modelMesh.refreshBoundingInfo();
 
-            const modelBounds = modelMesh.getBoundingInfo().boundingBox;
-            const modelHeightInSourceUnits = modelBounds.maximum.y - modelBounds.minimum.y;
-            if (!Number.isFinite(modelHeightInSourceUnits) || modelHeightInSourceUnits <= 0) {
-                throw new Error(`Cannot determine MMD model height from bounds: ${modelHeightInSourceUnits}`);
+            // The MMD root mesh is an empty container for multi-geometry BPMX
+            // models. Measure its metadata meshes instead of the root's bounds.
+            let minimumY = Number.POSITIVE_INFINITY;
+            let maximumY = Number.NEGATIVE_INFINITY;
+            let geometryMeshCount = 0;
+            let totalVertexCount = 0;
+
+            for (const geometryMesh of modelMesh.metadata.meshes) {
+                const vertexCount = geometryMesh.getTotalVertices();
+                if (vertexCount === 0) continue;
+
+                geometryMesh.computeWorldMatrix(true);
+                const boundingBox = geometryMesh.getBoundingInfo().boundingBox;
+                minimumY = Math.min(minimumY, boundingBox.minimumWorld.y);
+                maximumY = Math.max(maximumY, boundingBox.maximumWorld.y);
+                geometryMeshCount += 1;
+                totalVertexCount += vertexCount;
+            }
+
+            const modelHeightInSourceUnits = maximumY - minimumY;
+            if (
+                geometryMeshCount === 0 ||
+                !Number.isFinite(modelHeightInSourceUnits) ||
+                modelHeightInSourceUnits <= 0
+            ) {
+                throw new Error(
+                    `Cannot determine MMD model height: ${geometryMeshCount} geometry meshes, ` +
+                    `${totalVertexCount} vertices, height ${modelHeightInSourceUnits}.`
+                );
             }
 
             // Convert the full MMD coordinate hierarchy to meters so the XR
             // world can use worldScalingFactor = 1.
-            const modelScale = TARGET_MIKU_HEIGHT_METERS / modelHeightInSourceUnits;
+            const modelScale = targetMikuHeightMeters / modelHeightInSourceUnits;
             mmdRoot.scaling.setAll(modelScale);
-            mmdRoot.position.z = MMD_ROOT_FORWARD_DISTANCE_UNITS * modelScale;
+            mmdRoot.position.z = mmdRootForwardDistanceUnits * modelScale;
 
             console.info(
-                `[ModelScale] Source height: ${modelHeightInSourceUnits.toFixed(3)} units; ` +
-                `target height: ${TARGET_MIKU_HEIGHT_METERS.toFixed(2)} m; ` +
+                `[ModelScale] Geometry meshes: ${geometryMeshCount}, vertices: ${totalVertexCount}. ` +
+                `Source height: ${modelHeightInSourceUnits.toFixed(3)} units; ` +
+                `target height: ${targetMikuHeightMeters.toFixed(2)} m; ` +
                 `uniform scale: ${modelScale.toFixed(5)}.`
             );
 
@@ -224,7 +249,7 @@ export class SceneBuilder implements ISceneBuilder {
                 if ((frameCounter += 1) & 1) return;
                 bodyBone!.getWorldMatrixToRef(boneWorldMatrix).multiplyToRef(modelMesh.getWorldMatrix(), boneWorldMatrix);
                 boneWorldMatrix.getTranslationToRef(directionalLight.position);
-                directionalLight.position.y -= MMD_ROOT_FORWARD_DISTANCE_UNITS * modelScale;
+                directionalLight.position.y -= mmdRootForwardDistanceUnits * modelScale;
             });
         }
 
