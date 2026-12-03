@@ -2,6 +2,8 @@
 import "@babylonjs/core/Loading/loadingScreen";
 // for use WebXR we need to import following two modules.
 import "@babylonjs/core/Helpers/sceneHelpers";
+// Register scene.enablePhysics() and scene.getPhysicsEngine() for modular imports.
+import "@babylonjs/core/Physics/joinedPhysicsEngineComponent";
 import "@babylonjs/core/Materials/Node/Blocks";
 // WebGPU-backed WebXR requires the WebXR Layers feature to be registered.
 import "@babylonjs/core/XR/features/WebXRLayers.js";
@@ -32,7 +34,7 @@ import { RegisterColorCurves } from "@babylonjs/core/pure";
 import { Scene } from "@babylonjs/core/scene";
 import { WebXRFeatureName } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
-import HavokPhysics from "@babylonjs/havok";
+import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
@@ -97,7 +99,7 @@ export class SceneBuilder implements ISceneBuilder {
 
         // Initialize Havok and the MMD WASM runtime in parallel.
         const [havokInstance, wasmInstance] = await Promise.all([
-            HavokPhysics(),
+            havokPhysics(),
             GetMmdWasmInstance(new MmdWasmInstanceTypeMR())
         ]);
 
