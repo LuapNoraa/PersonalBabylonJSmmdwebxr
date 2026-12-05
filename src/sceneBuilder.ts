@@ -480,7 +480,7 @@ export class SceneBuilder implements ISceneBuilder {
 
                 // Image tracking needs at least one reference image supplied by
                 // the app before the feature can be enabled.
-                let imageTrackingBitmap: ImageBitmap | null = null;
+                let imageTrackingUrl: string | null = null;
                 const imageTrackingSetup = document.createElement("div");
                 Object.assign(imageTrackingSetup.style, {
                     padding: "6px 0 8px",
@@ -505,14 +505,9 @@ export class SceneBuilder implements ISceneBuilder {
                         imageTrackingStatus.textContent = "Disable image tracking before replacing its target.";
                         return;
                     }
-                    void createImageBitmap(file).then((bitmap) => {
-                        imageTrackingBitmap?.close();
-                        imageTrackingBitmap = bitmap;
-                        imageTrackingStatus.textContent = `Loaded: ${file.name} (15 cm assumed width)`;
-                    }).catch((error: unknown) => {
-                        imageTrackingStatus.textContent = "Could not decode this image.";
-                        console.warn("[WebXR] Image tracking target could not be loaded.", error);
-                    });
+                    if (imageTrackingUrl) URL.revokeObjectURL(imageTrackingUrl);
+                    imageTrackingUrl = URL.createObjectURL(file);
+                    imageTrackingStatus.textContent = `Loaded: ${file.name} (15 cm assumed width)`;
                 });
                 imageTrackingSetup.append(imageTrackingLabel, imageTrackingInput, imageTrackingStatus);
                 featurePanel.appendChild(imageTrackingSetup);
@@ -623,12 +618,12 @@ export class SceneBuilder implements ISceneBuilder {
                         case WebXRFeatureName.DOM_OVERLAY:
                             return { element: featurePanel };
                         case WebXRFeatureName.IMAGE_TRACKING:
-                            if (!imageTrackingBitmap) {
+                            if (!imageTrackingUrl) {
                                 throw new Error("Choose an image tracking target above first");
                             }
                             return {
                                 images: [{
-                                    src: imageTrackingBitmap,
+                                    src: imageTrackingUrl,
                                     estimatedRealWorldWidth: 0.15
                                 }]
                             };
@@ -715,6 +710,9 @@ export class SceneBuilder implements ISceneBuilder {
                 }
 
                 document.body.appendChild(featurePanel);
+                scene.onDisposeObservable.add(() => {
+                    if (imageTrackingUrl) URL.revokeObjectURL(imageTrackingUrl);
+                });
 
                 sessionManager.worldScalingFactor = xrWorldScalingFactor;
                 console.info(
