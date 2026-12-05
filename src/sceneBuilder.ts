@@ -13,7 +13,7 @@ import "@babylonjs/core/XR/features/WebXRBackgroundRemover.js";
 import "@babylonjs/core/XR/features/WebXRDepthSensing.js";
 import "@babylonjs/core/XR/features/WebXRDOMOverlay.js";
 import "@babylonjs/core/XR/features/WebXREyeTracking.js";
-import "@babylonjs/core/XR/features/WebXRFeaturePoints.js";
+import "@babylonjs/core/XR/features/WebXRFeaturePointSystem.js";
 import "@babylonjs/core/XR/features/WebXRHandTracking.js";
 import "@babylonjs/core/XR/features/WebXRHitTest.js";
 import "@babylonjs/core/XR/features/WebXRImageTracking.js";
@@ -30,6 +30,7 @@ import "@babylonjs/core/XR/features/WebXRSpaceWarp.js";
 import "@babylonjs/core/XR/features/WebXRControllerTeleportation.js";
 import "@babylonjs/core/XR/features/WebXRWalkingLocomotion.js";
 import "@babylonjs/core/XR/features/WebXRBodyTracking.js";
+import "@babylonjs/core/XR/features/WebXRTrackedSources.js";
 // if your model has .tga texture, uncomment following line.
 // import "@babylonjs/core/Materials/Textures/Loaders/tgaTextureLoader";
 // for load .bpmx file, we need to import following module.
@@ -477,6 +478,45 @@ export class SceneBuilder implements ISceneBuilder {
                 });
                 featurePanel.appendChild(panelTitle);
 
+                // Image tracking needs at least one reference image supplied by
+                // the app before the feature can be enabled.
+                let imageTrackingBitmap: ImageBitmap | null = null;
+                const imageTrackingSetup = document.createElement("div");
+                Object.assign(imageTrackingSetup.style, {
+                    padding: "6px 0 8px",
+                    borderBottom: "1px solid rgba(255,255,255,0.2)"
+                });
+                const imageTrackingLabel = document.createElement("label");
+                imageTrackingLabel.textContent = "Image tracking target (assumed width: 15 cm)";
+                imageTrackingLabel.style.display = "block";
+                imageTrackingLabel.style.marginBottom = "4px";
+                const imageTrackingInput = document.createElement("input");
+                imageTrackingInput.type = "file";
+                imageTrackingInput.accept = "image/*";
+                imageTrackingInput.style.maxWidth = "100%";
+                const imageTrackingStatus = document.createElement("small");
+                imageTrackingStatus.textContent = "Choose an image before enabling image tracking.";
+                imageTrackingStatus.style.display = "block";
+                imageTrackingStatus.style.opacity = "0.7";
+                imageTrackingInput.addEventListener("change", () => {
+                    const file = imageTrackingInput.files?.[0];
+                    if (!file) return;
+                    if (featuresManager.getEnabledFeatures().includes(WebXRFeatureName.IMAGE_TRACKING)) {
+                        imageTrackingStatus.textContent = "Disable image tracking before replacing its target.";
+                        return;
+                    }
+                    void createImageBitmap(file).then((bitmap) => {
+                        imageTrackingBitmap?.close();
+                        imageTrackingBitmap = bitmap;
+                        imageTrackingStatus.textContent = `Loaded: ${file.name} (15 cm assumed width)`;
+                    }).catch((error: unknown) => {
+                        imageTrackingStatus.textContent = "Could not decode this image.";
+                        console.warn("[WebXR] Image tracking target could not be loaded.", error);
+                    });
+                });
+                imageTrackingSetup.append(imageTrackingLabel, imageTrackingInput, imageTrackingStatus);
+                featurePanel.appendChild(imageTrackingSetup);
+
                 const addFeatureToggle = (
                     label: string,
                     enabled: boolean,
@@ -567,14 +607,31 @@ export class SceneBuilder implements ISceneBuilder {
                 const getDefaultFeatureOptions = (featureName: string): unknown => {
                     switch (featureName) {
                         case WebXRFeatureName.ANCHOR_SYSTEM:
-                            return { doNotRemoveAnchorsOnSessionEnded: true };
+                            return {
+                                worldParentNode: mmdRoot,
+                                doNotRemoveAnchorsOnSessionEnded: true
+                            };
+                        case WebXRFeatureName.BACKGROUND_REMOVER:
+                            return {
+                                environmentHelperRemovalFlags: { skyBox: true, ground: false }
+                            };
                         case WebXRFeatureName.DEPTH_SENSING:
                             return {
                                 dataFormatPreference: ["ushort", "float"],
                                 usagePreference: ["cpu", "gpu"]
                             };
                         case WebXRFeatureName.DOM_OVERLAY:
-                            return { element: document.body };
+                            return { element: featurePanel };
+                        case WebXRFeatureName.IMAGE_TRACKING:
+                            if (!imageTrackingBitmap) {
+                                throw new Error("Choose an image tracking target above first");
+                            }
+                            return {
+                                images: [{
+                                    src: imageTrackingBitmap,
+                                    estimatedRealWorldWidth: 0.15
+                                }]
+                            };
                         case WebXRFeatureName.LIGHT_ESTIMATION:
                             return {
                                 createDirectionalLightSource: true,
@@ -582,11 +639,41 @@ export class SceneBuilder implements ISceneBuilder {
                                 cubeMapPollInterval: 1000
                             };
                         case WebXRFeatureName.MESH_DETECTION:
+                            return { worldParentNode: mmdRoot, convertCoordinateSystems: true };
                         case WebXRFeatureName.PLANE_DETECTION:
                             return { worldParentNode: mmdRoot };
+                        case WebXRFeatureName.PHYSICS_CONTROLLERS:
+                            return {
+                                xrInput: webXrExperience.input,
+                                physicsProperties: {
+                                    useControllerMesh: false,
+                                    impostorSize: 0.1,
+                                    friction: 0.45,
+                                    restitution: 0
+                                }
+                            };
+                        case WebXRFeatureName.MOVEMENT:
+                            return {
+                                xrInput: webXrExperience.input,
+                                movementOrientationFollowsViewerPose: true,
+                                movementOrientationFollowsController: false
+                            };
+                        case WebXRFeatureName.NEAR_INTERACTION:
+                            return { xrInput: webXrExperience.input };
+                        case WebXRFeatureName.POINTER_SELECTION:
+                            return {
+                                xrInput: webXrExperience.input,
+                                disablePointerUpOnTouchOut: false,
+                                forceGazeMode: false,
+                                disableScenePointerVectorUpdate: false
+                            };
+                        case WebXRFeatureName.TELEPORTATION:
+                            return {
+                                xrInput: webXrExperience.input,
+                                floorMeshes: []
+                            };
                         default:
-                            // Most modules have optional/default constructor options.
-                            // Image tracking, for example, still needs real target images.
+                            // Several modules have no mandatory constructor options.
                             return undefined;
                     }
                 };
