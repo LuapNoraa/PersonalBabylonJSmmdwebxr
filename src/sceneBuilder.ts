@@ -6,8 +6,30 @@ import "@babylonjs/core/Helpers/sceneHelpers";
 import "@babylonjs/core/Physics/joinedPhysicsEngineComponent";
 import "@babylonjs/core/Materials/Node/Blocks";
 // WebGPU-backed WebXR requires the WebXR Layers feature to be registered.
-import "@babylonjs/core/XR/features/WebXRLayers.js";
+// Register Babylon's complete WebXR feature-module set so the runtime panel
+// can test each module individually. Native session capabilities remain optional.
+import "@babylonjs/core/XR/features/WebXRAnchorSystem.js";
+import "@babylonjs/core/XR/features/WebXRBackgroundRemover.js";
+import "@babylonjs/core/XR/features/WebXRDepthSensing.js";
+import "@babylonjs/core/XR/features/WebXRDOMOverlay.js";
+import "@babylonjs/core/XR/features/WebXREyeTracking.js";
+import "@babylonjs/core/XR/features/WebXRFeaturePoints.js";
 import "@babylonjs/core/XR/features/WebXRHandTracking.js";
+import "@babylonjs/core/XR/features/WebXRHitTest.js";
+import "@babylonjs/core/XR/features/WebXRImageTracking.js";
+import "@babylonjs/core/XR/features/WebXRLayers.js";
+import "@babylonjs/core/XR/features/WebXRLightEstimation.js";
+import "@babylonjs/core/XR/features/WebXRMeshDetector.js";
+import "@babylonjs/core/XR/features/WebXRControllerMovement.js";
+import "@babylonjs/core/XR/features/WebXRNearInteraction.js";
+import "@babylonjs/core/XR/features/WebXRControllerPhysics.js";
+import "@babylonjs/core/XR/features/WebXRPlaneDetector.js";
+import "@babylonjs/core/XR/features/WebXRControllerPointerSelection.js";
+import "@babylonjs/core/XR/features/WebXRRawCameraAccess.js";
+import "@babylonjs/core/XR/features/WebXRSpaceWarp.js";
+import "@babylonjs/core/XR/features/WebXRControllerTeleportation.js";
+import "@babylonjs/core/XR/features/WebXRWalkingLocomotion.js";
+import "@babylonjs/core/XR/features/WebXRBodyTracking.js";
 // if your model has .tga texture, uncomment following line.
 // import "@babylonjs/core/Materials/Textures/Loaders/tgaTextureLoader";
 // for load .bpmx file, we need to import following module.
@@ -320,6 +342,9 @@ export class SceneBuilder implements ISceneBuilder {
                         sessionMode: "immersive-ar",
                         referenceSpaceType: "local-floor"
                     },
+                    // Ask the XR runtime for every optional native capability it
+                    // recognizes. Unsupported capabilities must not block AR.
+                    optionalFeatures: true,
                     outputCanvasOptions: {
                         canvasOptions: {
                             framebufferScaleFactor: 1,
@@ -539,6 +564,38 @@ export class SceneBuilder implements ISceneBuilder {
                 });
                 featurePanel.appendChild(featureHeading);
 
+                const getDefaultFeatureOptions = (featureName: string): unknown => {
+                    switch (featureName) {
+                        case WebXRFeatureName.ANCHOR_SYSTEM:
+                            return { doNotRemoveAnchorsOnSessionEnded: true };
+                        case WebXRFeatureName.DEPTH_SENSING:
+                            return {
+                                dataFormatPreference: ["ushort", "float"],
+                                usagePreference: ["cpu", "gpu"]
+                            };
+                        case WebXRFeatureName.DOM_OVERLAY:
+                            return { element: document.body };
+                        case WebXRFeatureName.LIGHT_ESTIMATION:
+                            return {
+                                createDirectionalLightSource: true,
+                                lightEstimationPollInterval: 1000,
+                                cubeMapPollInterval: 1000
+                            };
+                        case WebXRFeatureName.MESH_DETECTION:
+                        case WebXRFeatureName.PLANE_DETECTION:
+                            return { worldParentNode: mmdRoot };
+                        default:
+                            // Most modules have optional/default constructor options.
+                            // Image tracking, for example, still needs real target images.
+                            return undefined;
+                    }
+                };
+
+                console.info(
+                    `[WebXR] Registered ${registeredFeatures.length} Babylon feature modules:`,
+                    registeredFeatures
+                );
+
                 for (const featureName of registeredFeatures) {
                     if (customFeatureNames.has(featureName)) continue;
                     const initiallyEnabled = featuresManager.getEnabledFeatures().includes(featureName);
@@ -550,7 +607,7 @@ export class SceneBuilder implements ISceneBuilder {
                             const feature = featuresManager.enableFeature(
                                 featureName as WebXRFeatureNameType,
                                 "latest",
-                                undefined as never,
+                                getDefaultFeatureOptions(featureName) as never,
                                 true,
                                 false
                             ) as IWebXRFeature;
