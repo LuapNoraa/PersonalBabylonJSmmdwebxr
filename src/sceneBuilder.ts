@@ -687,8 +687,14 @@ export class SceneBuilder implements ISceneBuilder {
                     if (customFeatureNames.has(featureName)) continue;
                     const initiallyEnabled = featuresManager.getEnabledFeatures().includes(featureName);
                     addFeatureToggle(featureName, initiallyEnabled, (enabled) => {
-                        if (featureName === WebXRFeatureName.LAYERS && !engine.isWebGPU) {
-                            throw new Error("Disabled for the current WebGL renderer");
+                        if (
+                            featureName === WebXRFeatureName.LAYERS &&
+                            !engine.isWebGPU
+                        ) {
+                            console.warn(
+                                "[WebXR] Testing composition layers on WebGL. " +
+                                "This is experimental for this app and may affect passthrough rendering."
+                            );
                         }
                         if (enabled) {
                             const feature = featuresManager.enableFeature(
