@@ -37,6 +37,7 @@ import { PhysicsShapeSphere } from "@babylonjs/core/Physics/v2/physicsShape";
 import { RegisterColorCurves } from "@babylonjs/core/pure";
 import { Scene } from "@babylonjs/core/scene";
 import { WebXRFeatureName, WebXRFeaturesManager } from "@babylonjs/core/XR/webXRFeaturesManager";
+import type { IWebXRFeature, WebXRFeatureNameType } from "@babylonjs/core/XR/webXRFeaturesManager";
 import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
@@ -547,12 +548,12 @@ export class SceneBuilder implements ISceneBuilder {
                         }
                         if (enabled) {
                             const feature = featuresManager.enableFeature(
-                                featureName as never,
+                                featureName as WebXRFeatureNameType,
                                 "latest",
-                                undefined,
+                                undefined as never,
                                 true,
                                 false
-                            );
+                            ) as IWebXRFeature;
                             if (!feature.isCompatible()) {
                                 featuresManager.disableFeature(featureName);
                                 throw new Error("Not supported by this browser/runtime");
