@@ -1218,7 +1218,7 @@ export class SceneBuilder implements ISceneBuilder {
                     ? `Loaded ${normalizedFiles.length} motion file(s) into one animation.`
                     : `Loaded ${normalizedFiles.length} motion file(s). Load a model to apply them.`;
                 console.info("[MediaLibrary] Loaded combined motion files.", orderedEntries);
-                        } catch (error) {
+            } catch (error) {
                 console.error("[MediaLibrary] Motion loading failed.", error);
                 mediaStatus.textContent = error instanceof Error
                     ? `Motion load failed: ${error.message}`
@@ -1226,7 +1226,7 @@ export class SceneBuilder implements ISceneBuilder {
             } finally {
                 motionLoadInProgress = false;
                 loadMotionButton.disabled = false;
-                loadMotionButton.textContent = "Load selected motion";
+                loadMotionButton.textContent = "Load all motions";
             }
         });
 
