@@ -897,7 +897,7 @@ export class SceneBuilder implements ISceneBuilder {
             if (
                 normalizedFile.startsWith("/") ||
                 normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                !/\\.(bpmx|pmx|pmd)$/i.test(normalizedFile)
+                !/\.(bpmx|pmx|pmd)$/i.test(normalizedFile)
             ) {
                 modelStatus.textContent = "Rejected an invalid model path from the catalogue.";
                 return;
