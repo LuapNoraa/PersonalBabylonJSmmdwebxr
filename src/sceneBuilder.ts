@@ -76,9 +76,6 @@ import {
     type MmdSphereMapMode,
     setMmdSphereMapMode} from "./worldSpaceMmdSphereMap";
 
-const targetMikuHeightMeters = 1.58;
-const mmdRootForwardDistanceUnits = 10;
-
 export class SceneBuilder implements ISceneBuilder {
     public async build(canvas: HTMLCanvasElement, engine: AbstractEngine): Promise<Scene> {
         // for apply SDEF on shadow, outline, depth rendering
@@ -152,25 +149,6 @@ export class SceneBuilder implements ISceneBuilder {
 
         // show loading screen
         engine.displayLoadingUI();
-
-        const loadingTexts: string[] = [];
-        const updateLoadingText = (updateIndex: number, text: string): void => {
-            loadingTexts[updateIndex] = text;
-            engine.loadingUIText = "<br/><br/><br/><br/>" + loadingTexts.join("<br/><br/>");
-        };
-
-        try {
-            const modelCatalog = await fetchModelCatalog();
-            console.info(
-                `[ModelLibrary] Discovered ${modelCatalog.count} supported model files.`,
-                modelCatalog.models
-            );
-        } catch (error) {
-            console.warn(
-                "[ModelLibrary] Could not retrieve the model catalogue; using the current default model.",
-                error
-            );
-        }
 
         // Discover available models for the library UI, but do not load one
         // automatically. Model loading will happen only after the user selects
