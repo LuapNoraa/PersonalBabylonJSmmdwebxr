@@ -35,10 +35,9 @@ import "@babylonjs/core/XR/features/WebXRTrackedSources.js";
 // import "@babylonjs/core/Materials/Textures/Loaders/tgaTextureLoader";
 // for load .bpmx file, we need to import following module.
 import "babylon-mmd/esm/Loader/Optimized/bpmxLoader";
-// if you want to use .pmx file, uncomment following line.
-// import "babylon-mmd/esm/Loader/pmxLoader";
-// if you want to use .pmd file, uncomment following line.
-// import "babylon-mmd/esm/Loader/pmdLoader";
+// Register all supported MMD model formats for the model library.
+import "babylon-mmd/esm/Loader/pmxLoader";
+import "babylon-mmd/esm/Loader/pmdLoader";
 // for play `MmdAnimation` we need to import following two modules.
 import "babylon-mmd/esm/Runtime/Animation/mmdRuntimeCameraAnimation";
 import "babylon-mmd/esm/Runtime/Animation/mmdRuntimeModelAnimation";
