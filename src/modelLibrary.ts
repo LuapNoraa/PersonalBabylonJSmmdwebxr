@@ -38,3 +38,43 @@ export async function fetchModelCatalog(): Promise<IModelCatalog> {
 
     return catalog;
 }
+
+export interface IMediaCatalogEntry {
+    id: string;
+    name: string;
+    file: string;
+    format: string;
+}
+
+export interface IMediaFolderEntry {
+    folder: string;
+    motions: IMediaCatalogEntry[];
+    audio: IMediaCatalogEntry[];
+}
+
+export interface IMediaCatalog {
+    version: number;
+    folders: IMediaFolderEntry[];
+}
+
+export async function fetchMediaCatalog(): Promise<IMediaCatalog> {
+    const response = await fetch("/api/media", {
+        headers: {
+            accept: "application/json"
+        },
+        cache: "no-store"
+    });
+
+    if (!response.ok) {
+        throw new Error(
+            `Media catalogue request failed: ${response.status} ${response.statusText}`
+        );
+    }
+
+    const catalog = await response.json() as IMediaCatalog;
+    if (catalog.version !== 1 || !Array.isArray(catalog.folders)) {
+        throw new Error("The media catalogue response has an unsupported format.");
+    }
+
+    return catalog;
+}
