@@ -66,6 +66,8 @@ import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
+import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
+import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
 import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
 import { MmdStandardMaterialProxy } from "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 // import { SdefInjector } from "babylon-mmd/esm/Loader/sdefInjector";
@@ -73,8 +75,8 @@ import { StreamAudioPlayer } from "babylon-mmd/esm/Runtime/Audio/streamAudioPlay
 import { MmdCamera } from "babylon-mmd/esm/Runtime/mmdCamera";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
-import { fetchModelCatalog } from "./modelLibrary";
-import type { IModelCatalogEntry } from "./modelLibrary";
+import { fetchMediaCatalog, fetchModelCatalog } from "./modelLibrary";
+import type { IMediaCatalog, IMediaFolderEntry, IModelCatalogEntry } from "./modelLibrary";
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
@@ -146,8 +148,11 @@ export class SceneBuilder implements ISceneBuilder {
         // set audio player (XR entry music)
         const audioPlayer = new StreamAudioPlayer(scene);
         audioPlayer.preservesPitch = false;
-        audioPlayer.source = "res/private_test/motion/Monitoring.wav";
         mmdRuntime.setAudioPlayer(audioPlayer);
+
+        let activeAnimation: MmdAnimation | null = null;
+        let hasActiveMotion = false;
+        let cameraAnimationRegistered = false;
 
         // create youtube like player control
         const mmdPlayerControl = new MmdPlayerControl(scene, mmdRuntime, audioPlayer);
@@ -160,6 +165,7 @@ export class SceneBuilder implements ISceneBuilder {
         // automatically. Model loading will happen only after the user selects
         // an entry from the model library.
         let modelEntries: IModelCatalogEntry[] = [];
+        let mediaCatalog: IMediaCatalog = { version: 1, folders: [] };
         try {
             const modelCatalog = await fetchModelCatalog();
             modelEntries = modelCatalog.models;
@@ -172,6 +178,15 @@ export class SceneBuilder implements ISceneBuilder {
                 "[ModelLibrary] Could not retrieve the model catalogue.",
                 error
             );
+        }
+        try {
+            mediaCatalog = await fetchMediaCatalog();
+            console.info(
+                `[MediaLibrary] Discovered media in ${mediaCatalog.folders.length} folders.`,
+                mediaCatalog.folders
+            );
+        } catch (error) {
+            console.warn("[MediaLibrary] Could not retrieve the motion/audio catalogue.", error);
         }
 
         // Keep the sphere-map shader patch ready for models loaded later.
@@ -599,7 +614,9 @@ export class SceneBuilder implements ISceneBuilder {
 
                     console.log("[AA] XR layer antialias:", layer?.antialias);
 
-                    mmdRuntime.playAnimation();
+                    if (activeMmdModel && hasActiveMotion) {
+                        mmdRuntime.playAnimation();
+                    }
 
                     scene.activeCameras = [
                         webXrExperience.baseExperience.camera
@@ -951,6 +968,19 @@ export class SceneBuilder implements ISceneBuilder {
                 activeContainer = nextContainer;
                 activeMmdModel = nextMmdModel;
                 nextContainer = null;
+
+                if (activeAnimation) {
+                    const modelAnimationHandle = nextMmdModel.createRuntimeAnimation(activeAnimation);
+                    nextMmdModel.setRuntimeAnimation(modelAnimationHandle);
+                    if (!cameraAnimationRegistered) {
+                        const cameraAnimationHandle = mmdCamera.createRuntimeAnimation(activeAnimation);
+                        mmdCamera.setRuntimeAnimation(cameraAnimationHandle);
+                        mmdRuntime.addAnimatable(mmdCamera);
+                        cameraAnimationRegistered = true;
+                    }
+                    hasActiveMotion = true;
+                    mmdRuntime.playAnimation();
+                }
 
                 const bounds = modelMesh.getBoundingInfo().boundingSphere;
                 camera.setTarget(bounds.centerWorld);
