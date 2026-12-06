@@ -149,7 +149,7 @@ export default (env: any): webpack.Configuration & { devServer?: WebpackDevServe
             devServer.app.get("/api/media", async (_request, response): Promise<void> => {
                 try {
                     const resourceRoot = path.resolve(__dirname, "res");
-                    const motionExtensions = new Set([".bvmd"]);
+                    const motionExtensions = new Set([".bvmd", ".vmd"]);
                     const audioExtensions = new Set([".wav", ".mp3", ".ogg", ".m4a", ".aac", ".flac"]);
                     const folderMap = new Map<string, {
                         folder: string;
