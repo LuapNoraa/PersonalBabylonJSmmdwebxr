@@ -67,6 +67,7 @@ import havokPhysics from "@babylonjs/havok";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
 import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
 import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
+import { VmdLoader } from "babylon-mmd/esm/Loader/vmdLoader";
 import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
 import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
 import { MmdStandardMaterialProxy } from "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
@@ -1195,7 +1196,7 @@ export class SceneBuilder implements ISceneBuilder {
             if (
                 normalizedFile.startsWith("/") ||
                 normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                !/\.bvmd$/i.test(normalizedFile)
+                !/\.(bvmd|vmd)$/i.test(normalizedFile)
             ) {
                 mediaStatus.textContent = "Rejected an invalid motion path.";
                 return;
@@ -1208,8 +1209,10 @@ export class SceneBuilder implements ISceneBuilder {
 
             try {
                 const motionPath = normalizedFile.split("/").map(encodeURIComponent).join("/");
-                const motionLoader = new BvmdLoader(scene);
-                const nextAnimation = await motionLoader.loadAsync("motion", `res/${motionPath}`);
+                const motionExtension = normalizedFile.slice(normalizedFile.lastIndexOf(".")).toLowerCase();
+                const nextAnimation = motionExtension === ".bvmd"
+                    ? await new BvmdLoader(scene).loadAsync("motion", `res/${motionPath}`)
+                    : await new VmdLoader(scene).loadAsync("motion", `res/${motionPath}`);
 
                 activeAnimation = nextAnimation;
                 if (activeMmdModel) {
