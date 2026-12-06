@@ -50,7 +50,7 @@ import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
 import { LoadAssetContainerAsync} from "@babylonjs/core/Loading/sceneLoader";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
-import { Matrix, Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
+import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
 import { PhysicsMotionType } from "@babylonjs/core/Physics/v2/IPhysicsEnginePlugin";
 import { HavokPlugin } from "@babylonjs/core/Physics/v2/Plugins/havokPlugin";
@@ -64,15 +64,9 @@ import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
-import type { MmdAnimation } from "babylon-mmd/esm/Loader/Animation/mmdAnimation";
-import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
-import { BvmdLoader } from "babylon-mmd/esm/Loader/Optimized/bvmdLoader";
 // import { SdefInjector } from "babylon-mmd/esm/Loader/sdefInjector";
 import { StreamAudioPlayer } from "babylon-mmd/esm/Runtime/Audio/streamAudioPlayer";
 import { MmdCamera } from "babylon-mmd/esm/Runtime/mmdCamera";
-import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
-import { MmdStandardMaterialProxy } from
-    "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
 import { fetchModelCatalog } from "./modelLibrary";
@@ -179,144 +173,30 @@ export class SceneBuilder implements ISceneBuilder {
             );
         }
 
-        const materialBuilder = new MmdStandardMaterialBuilder();
-        materialBuilder.loadOutlineRenderingProperties = (): void => {};
+        // Discover available models for the library UI, but do not load one
+        // automatically. Model loading will happen only after the user selects
+        // an entry from the model library.
+        try {
+            const modelCatalog = await fetchModelCatalog();
+            console.info(
+                `[ModelLibrary] Discovered ${modelCatalog.count} supported model files.`,
+                modelCatalog.models
+            );
+        } catch (error) {
+            console.warn(
+                "[ModelLibrary] Could not retrieve the model catalogue.",
+                error
+            );
+        }
+
+        // Keep the sphere-map shader patch ready for models loaded later.
         await installWorldSpaceMmdSphereMap(engine.isWebGPU);
-        const promises: Promise<any>[] = [];
 
-        // for load .bvmd file, we use BvmdLoader. if you want to load .vmd or .vpd file, use VmdLoader / VpdLoader
-        const bvmdLoader = new BvmdLoader(scene);
-
-        // you need to get this file by yourself from https://www.nicovideo.jp/watch/sm41164308
-        promises.push(bvmdLoader.loadAsync("motion", "res/private_test/motion/Monitoring.bvmd",
-            (event) => updateLoadingText(0, `Loading motion... ${event.loaded}/${event.total} (${Math.floor(event.loaded * 100 / event.total)}%)`))
-        );
-
-        promises.push(
-            LoadAssetContainerAsync(
-                "res/private_test/model/YYB Hatsune Miku_NT_1.0ver.bpmx",
-                scene,
-                {
-                    onProgress: (event) => {
-                        updateLoadingText(
-                            1,
-                            `Loading model... ${event.loaded}/${event.total} (${Math.floor(event.loaded * 100 / event.total)}%)`
-                        );
-                    },
-                    pluginOptions: {
-                        mmdmodel: {
-                            materialBuilder
-                        }
-                    }
-                }
-            ).then((container) => {
-                container.addAllToScene();
-                return container;
-            })
-        );
-
-        // wait for all promises. parallel loading is faster than sequential loading.
-        const [mmdAnimation, { meshes: [modelMesh] }] = await Promise.all(promises);
-        if (!((_mmdAnimation: any): _mmdAnimation is MmdAnimation => true)(mmdAnimation)) throw new Error("unreachable");
-        if (!((_mesh: any): _mesh is MmdMesh => true)(modelMesh)) throw new Error("unreachable");
-
-        // hide loading screen
+        // There is intentionally no default MMD model or motion loaded here.
+        // The scene remains empty until the user chooses a model.
         scene.onAfterRenderObservable.addOnce(() => engine.hideLoadingUI());
 
         let xrWorldScalingFactor = 1;
-
-        const cameraAnimationHandle = mmdCamera.createRuntimeAnimation(mmdAnimation);
-        mmdCamera.setRuntimeAnimation(cameraAnimationHandle);
-        mmdRuntime.addAnimatable(mmdCamera);
-
-        {
-            modelMesh.parent = mmdRoot;
-
-            // The MMD root mesh is an empty container for multi-geometry BPMX
-            // models. Measure the actual position vertices on its metadata meshes.
-            // Do not use getBoundingInfo(): babylon-mmd adds a default 10-unit
-            // bounding-box margin for animated meshes, which would make Miku
-            // appear much smaller when converting the bounds to meters.
-            let minimumY = Number.POSITIVE_INFINITY;
-            let maximumY = Number.NEGATIVE_INFINITY;
-            let geometryMeshCount = 0;
-            let totalVertexCount = 0;
-            const worldPosition = new Vector3();
-
-            for (const geometryMesh of modelMesh.metadata.meshes) {
-                const positions = geometryMesh.getVerticesData("position");
-                if (positions === null || positions.length < 3) continue;
-
-                const worldMatrix = geometryMesh.computeWorldMatrix(true);
-                for (let index = 0; index + 2 < positions.length; index += 3) {
-                    Vector3.TransformCoordinatesFromFloatsToRef(
-                        positions[index],
-                        positions[index + 1],
-                        positions[index + 2],
-                        worldMatrix,
-                        worldPosition
-                    );
-                    minimumY = Math.min(minimumY, worldPosition.y);
-                    maximumY = Math.max(maximumY, worldPosition.y);
-                    totalVertexCount += 1;
-                }
-
-                geometryMeshCount += 1;
-            }
-
-            const modelHeightInSourceUnits = maximumY - minimumY;
-            if (
-                geometryMeshCount === 0 ||
-                totalVertexCount === 0 ||
-                !Number.isFinite(modelHeightInSourceUnits) ||
-                modelHeightInSourceUnits <= 0
-            ) {
-                throw new Error(
-                    `Cannot determine MMD model height from vertex data: ${geometryMeshCount} geometry meshes, ` +
-                    `${totalVertexCount} vertices, height ${modelHeightInSourceUnits}.`
-                );
-            }
-
-            // Preserve the native MMD model scale for Havok. Babylon-MMD
-            // warns that scaling the root node can change physics behavior.
-            // Instead, map one real-world meter to this many MMD scene units.
-            xrWorldScalingFactor = modelHeightInSourceUnits / targetMikuHeightMeters;
-            mmdRoot.scaling.setAll(1);
-            mmdRoot.position.y = -minimumY;
-            mmdRoot.position.z = mmdRootForwardDistanceUnits;
-
-            console.info(
-                `[ModelScale] Geometry meshes: ${geometryMeshCount}, vertices: ${totalVertexCount}. ` +
-                `Source bounds Y: ${minimumY.toFixed(3)} to ${maximumY.toFixed(3)} (${modelHeightInSourceUnits.toFixed(3)} units); ` +
-                `target height: ${targetMikuHeightMeters.toFixed(2)} m; ` +
-                `XR world scaling: ${xrWorldScalingFactor.toFixed(5)} MMD units/m.`
-            );
-
-            const mmdModel = mmdRuntime.createMmdModel(modelMesh, {
-                trimMetadata: false,
-                buildPhysics: true,
-                materialProxyConstructor: MmdStandardMaterialProxy
-            });
-            const modelAnimationHandle = mmdModel.createRuntimeAnimation(mmdAnimation);
-            mmdModel.setRuntimeAnimation(modelAnimationHandle);
-
-            // Evaluate frame 0 before the first scene render so the model is
-            // not left in its bind (T/A) pose. The runtime automatically queues
-            // a physics reset when playback starts from frame 0 in XR.
-            await mmdRuntime.seekAnimation(0, true);
-
-            // make sure directional light follow the model
-            const bodyBone = mmdModel.runtimeBones.find((bone) => bone.name === "センター");
-            const boneWorldMatrix = new Matrix();
-
-            let frameCounter = 0;
-            scene.onBeforeRenderObservable.add(() => {
-                if ((frameCounter += 1) & 1) return;
-                bodyBone!.getWorldMatrixToRef(boneWorldMatrix).multiplyToRef(modelMesh.getWorldMatrix(), boneWorldMatrix);
-                boneWorldMatrix.getTranslationToRef(directionalLight.position);
-                directionalLight.position.y -= mmdRootForwardDistanceUnits;
-            });
-        }
 
         // optimize scene when all assets are loaded (unstable)
         scene.onAfterRenderObservable.addOnce(() => {
