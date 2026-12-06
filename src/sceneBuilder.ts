@@ -946,10 +946,8 @@ export class SceneBuilder implements ISceneBuilder {
                 if (activeMmdModel) {
                     mmdRuntime.destroyMmdModel(activeMmdModel);
                 }
-                if (activeContainer) {
-                    activeContainer.dispose();
-                }
-
+                // destroyMmdModel releases the previous model's managed resources.
+                // Do not dispose its AssetContainer again, which owns those same meshes/materials.
                 activeContainer = nextContainer;
                 activeMmdModel = nextMmdModel;
                 nextContainer = null;
