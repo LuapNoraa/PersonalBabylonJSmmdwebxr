@@ -196,7 +196,10 @@ export class SceneBuilder implements ISceneBuilder {
         // The scene remains empty until the user chooses a model.
         scene.onAfterRenderObservable.addOnce(() => engine.hideLoadingUI());
 
+        // Target real-world height for Miku in immersive AR.
+        const targetMikuHeightMeters = 1.58;
         let xrWorldScalingFactor = 1;
+        let updateXrWorldScaling: ((factor: number) => void) | null = null;
 
         // Keep the scene mutable until a model is selected and its materials are created.
         scene.skipPointerMovePicking = true;
@@ -272,7 +275,7 @@ export class SceneBuilder implements ISceneBuilder {
                 headBody.shape = headShape;
                 headBody.setMassProperties({ mass: 0 });
 
-                const controllerShape = new PhysicsShapeSphere(
+                let controllerShape = new PhysicsShapeSphere(
                     Vector3.Zero(),
                     0.055 * xrWorldScalingFactor,
                     scene
@@ -280,6 +283,35 @@ export class SceneBuilder implements ISceneBuilder {
                 controllerShape.material = { friction: 0.45, restitution: 0 };
 
                 const controllerBodies = new Map<TransformNode, PhysicsBody>();
+
+                // The model is selected after XR initialization. Update the
+                // session conversion and collision proxy sizes once its height is known.
+                updateXrWorldScaling = (factor: number): void => {
+                    xrWorldScalingFactor = factor;
+                    sessionManager.worldScalingFactor = factor;
+
+                    const nextHeadShape = new PhysicsShapeSphere(
+                        Vector3.Zero(),
+                        0.13 * factor,
+                        scene
+                    );
+                    nextHeadShape.material = { friction: 0.45, restitution: 0 };
+                    headBody.shape = nextHeadShape;
+
+                    controllerShape = new PhysicsShapeSphere(
+                        Vector3.Zero(),
+                        0.055 * factor,
+                        scene
+                    );
+                    controllerShape.material = { friction: 0.45, restitution: 0 };
+                    for (const body of controllerBodies.values()) {
+                        body.shape = controllerShape;
+                    }
+
+                    console.info(
+                        `[WebXR] World scaling updated: ${factor.toFixed(5)} MMD units per meter.`
+                    );
+                };
                 const controllerProxies = new Map<object, TransformNode>();
                 let headCollisionEnabled = true;
                 let controllerCollisionEnabled = true;
@@ -949,6 +981,67 @@ export class SceneBuilder implements ISceneBuilder {
                 nextContainer.addAllToScene();
                 modelMesh.parent = mmdRoot;
 
+                // Measure actual geometry vertices rather than getBoundingInfo():
+                // Babylon-MMD adds a 10-unit animated-mesh bounds margin.
+                mmdRoot.position.y = 0;
+                mmdRoot.scaling.setAll(1);
+                let minimumY = Number.POSITIVE_INFINITY;
+                let maximumY = Number.NEGATIVE_INFINITY;
+                let geometryMeshCount = 0;
+                let totalVertexCount = 0;
+                const worldPosition = new Vector3();
+
+                for (const geometryMesh of modelMesh.metadata.meshes) {
+                    const positions = geometryMesh.getVerticesData("position");
+                    if (positions === null || positions.length < 3) continue;
+
+                    const worldMatrix = geometryMesh.computeWorldMatrix(true);
+                    for (let index = 0; index + 2 < positions.length; index += 3) {
+                        Vector3.TransformCoordinatesFromFloatsToRef(
+                            positions[index],
+                            positions[index + 1],
+                            positions[index + 2],
+                            worldMatrix,
+                            worldPosition
+                        );
+                        minimumY = Math.min(minimumY, worldPosition.y);
+                        maximumY = Math.max(maximumY, worldPosition.y);
+                        totalVertexCount += 1;
+                    }
+                    geometryMeshCount += 1;
+                }
+
+                const modelHeightInSourceUnits = maximumY - minimumY;
+                if (
+                    geometryMeshCount === 0 ||
+                    totalVertexCount === 0 ||
+                    !Number.isFinite(modelHeightInSourceUnits) ||
+                    modelHeightInSourceUnits <= 0
+                ) {
+                    throw new Error(
+                        `Cannot determine model height from vertex data: ${geometryMeshCount} geometry meshes, ` +
+                        `${totalVertexCount} vertices, height ${modelHeightInSourceUnits}.`
+                    );
+                }
+
+                // Preserve native MMD/Havok units. Convert only the XR world:
+                // model height / 1.58 m gives MMD units per real-world meter.
+                const nextXrWorldScalingFactor = modelHeightInSourceUnits / targetMikuHeightMeters;
+                mmdRoot.position.y = -minimumY;
+                mmdRoot.scaling.setAll(1);
+                if (updateXrWorldScaling) {
+                    updateXrWorldScaling(nextXrWorldScalingFactor);
+                } else {
+                    xrWorldScalingFactor = nextXrWorldScalingFactor;
+                }
+
+                console.info(
+                    `[ModelScale] Geometry meshes: ${geometryMeshCount}, vertices: ${totalVertexCount}. ` +
+                    `Source bounds Y: ${minimumY.toFixed(3)} to ${maximumY.toFixed(3)} ` +
+                    `(${modelHeightInSourceUnits.toFixed(3)} units); target height: ${targetMikuHeightMeters.toFixed(2)} m; ` +
+                    `XR scale: ${nextXrWorldScalingFactor.toFixed(5)} MMD units/m.`
+                );
+
                 const nextMmdModel = mmdRuntime.createMmdModel(modelMesh, {
                     trimMetadata: false,
                     buildPhysics: true,
@@ -968,12 +1061,19 @@ export class SceneBuilder implements ISceneBuilder {
                 if (activeAnimation) {
                     const modelAnimationHandle = nextMmdModel.createRuntimeAnimation(activeAnimation);
                     nextMmdModel.setRuntimeAnimation(modelAnimationHandle);
+                    // Evaluate frame zero before resetting Havok bodies. This
+                    // initializes physics in the animated pose without autoplay.
+                    await mmdRuntime.seekAnimation(0, true);
+                    mmdRuntime.initializeMmdModelPhysics(nextMmdModel);
                     if (!cameraAnimationRegistered) {
                         const cameraAnimationHandle = mmdCamera.createRuntimeAnimation(activeAnimation);
                         mmdCamera.setRuntimeAnimation(cameraAnimationHandle);
                         mmdRuntime.addAnimatable(mmdCamera);
                         cameraAnimationRegistered = true;
                     }
+                } else {
+                    // No motion is loaded yet; initialize physics from the bind pose.
+                    mmdRuntime.initializeMmdModelPhysics(nextMmdModel);
                 }
 
                 const bounds = modelMesh.getBoundingInfo().boundingSphere;
@@ -1152,6 +1252,10 @@ export class SceneBuilder implements ISceneBuilder {
                 if (activeMmdModel) {
                     const modelAnimationHandle = activeMmdModel.createRuntimeAnimation(nextAnimation);
                     activeMmdModel.setRuntimeAnimation(modelAnimationHandle);
+                    // Reset physics from frame zero when a motion is assigned;
+                    // seeking does not start playback.
+                    await mmdRuntime.seekAnimation(0, true);
+                    mmdRuntime.initializeMmdModelPhysics(activeMmdModel);
 
                     if (!cameraAnimationRegistered) {
                         const cameraAnimationHandle = mmdCamera.createRuntimeAnimation(nextAnimation);
