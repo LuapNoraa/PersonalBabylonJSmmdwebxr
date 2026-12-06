@@ -1084,15 +1084,18 @@ export class SceneBuilder implements ISceneBuilder {
             borderRadius: "4px"
         });
 
-        const audioSelect = document.createElement("select");
-        audioSelect.setAttribute("aria-label", "Select audio");
-        Object.assign(audioSelect.style, {
+        const audioFileLabel = document.createElement("div");
+        audioFileLabel.setAttribute("aria-live", "polite");
+        Object.assign(audioFileLabel.style, {
             width: "100%",
+            minHeight: "34px",
             padding: "7px",
             color: "#fff",
             background: "#202630",
             border: "1px solid rgba(255,255,255,0.3)",
-            borderRadius: "4px"
+            borderRadius: "4px",
+            boxSizing: "border-box",
+            overflowWrap: "anywhere"
         });
 
         const loadMotionButton = document.createElement("button");
@@ -1142,7 +1145,6 @@ export class SceneBuilder implements ISceneBuilder {
         const populateMediaOptions = (): void => {
             const selectedFolder = getSelectedMediaFolder();
             motionSelect.replaceChildren();
-            audioSelect.replaceChildren();
 
             const noMotionOption = document.createElement("option");
             noMotionOption.value = "";
@@ -1151,13 +1153,6 @@ export class SceneBuilder implements ISceneBuilder {
                 : "No motion files in this folder";
             motionSelect.appendChild(noMotionOption);
 
-            const noAudioOption = document.createElement("option");
-            noAudioOption.value = "";
-            noAudioOption.textContent = selectedFolder?.audio.length
-                ? "Select audio..."
-                : "No audio files in this folder";
-            audioSelect.appendChild(noAudioOption);
-
             for (const entry of selectedFolder?.motions ?? []) {
                 const option = document.createElement("option");
                 option.value = entry.id;
@@ -1165,15 +1160,13 @@ export class SceneBuilder implements ISceneBuilder {
                 motionSelect.appendChild(option);
             }
 
-            for (const entry of selectedFolder?.audio ?? []) {
-                const option = document.createElement("option");
-                option.value = entry.id;
-                option.textContent = `${entry.name} (${entry.format})`;
-                audioSelect.appendChild(option);
-            }
+            const selectedAudio = selectedFolder?.audio[0];
+            audioFileLabel.textContent = selectedAudio
+                ? `${selectedAudio.name} (${selectedAudio.format})`
+                : "No audio file in this folder";
 
             loadMotionButton.disabled = !selectedFolder?.motions.length;
-            loadAudioButton.disabled = !selectedFolder?.audio.length;
+            loadAudioButton.disabled = !selectedAudio;
         };
 
         for (const entry of mediaCatalog.folders) {
@@ -1251,7 +1244,7 @@ export class SceneBuilder implements ISceneBuilder {
 
         loadAudioButton.addEventListener("click", () => {
             const selectedFolder = getSelectedMediaFolder();
-            const selectedAudio = selectedFolder?.audio.find((entry) => entry.id === audioSelect.value);
+            const selectedAudio = selectedFolder?.audio[0];
             if (!selectedAudio) return;
 
             const normalizedFile = selectedAudio.file.replace(/\\/g, "/");
@@ -1278,7 +1271,7 @@ export class SceneBuilder implements ISceneBuilder {
             motionSelect,
             loadMotionButton,
             createMediaLabel("Audio"),
-            audioSelect,
+            audioFileLabel,
             loadAudioButton,
             mediaStatus
         );
