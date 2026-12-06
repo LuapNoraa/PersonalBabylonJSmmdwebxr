@@ -65,92 +65,83 @@ export default (env: any): webpack.Configuration & { devServer?: WebpackDevServe
         })
     ],
     devServer: {
-        setupMiddlewares: (middlewares) => {
-            middlewares.unshift({
-                name: "model-library-api",
-                path: "/api/models",
-                middleware: (request, response, next) => {
-                    if (request.method !== "GET") {
-                        next();
-                        return;
-                    }
+        setupMiddlewares: (middlewares, devServer) => {
+            if (!devServer) {
+                throw new Error("webpack-dev-server is not available while setting up the model library API.");
+            }
 
-                    void (async (): Promise<void> => {
-                        const resourceRoot = path.resolve(__dirname, "res");
-                        const supportedExtensions = new Set([".bpmx", ".pmx", ".pmd"]);
-                        const thumbnailNames = new Set([
-                            "thumbnail.png",
-                            "thumbnail.jpg",
-                            "thumbnail.jpeg",
-                            "thumbnail.webp"
-                        ]);
-                        const models: {
-                            id: string;
-                            name: string;
-                            folder: string;
-                            file: string;
-                            format: string;
-                            thumbnail: string | null;
-                        }[] = [];
+            devServer.app.get("/api/models", async (_request, response): Promise<void> => {
+                try {
+                    const resourceRoot = path.resolve(__dirname, "res");
+                    const supportedExtensions = new Set([".bpmx", ".pmx", ".pmd"]);
+                    const thumbnailNames = new Set([
+                        "thumbnail.png",
+                        "thumbnail.jpg",
+                        "thumbnail.jpeg",
+                        "thumbnail.webp"
+                    ]);
+                    const models: {
+                        id: string;
+                        name: string;
+                        folder: string;
+                        file: string;
+                        format: string;
+                        thumbnail: string | null;
+                    }[] = [];
 
-                        const scanDirectory = async (directory: string): Promise<void> => {
-                            const entries = await readdir(directory, { withFileTypes: true });
-                            entries.sort((a, b) => a.name.localeCompare(b.name));
+                    const scanDirectory = async (directory: string): Promise<void> => {
+                        const entries = await readdir(directory, { withFileTypes: true });
+                        entries.sort((a, b) => a.name.localeCompare(b.name));
 
-                            const thumbnail = entries.find((entry) =>
-                                entry.isFile() && thumbnailNames.has(entry.name.toLowerCase())
-                            );
-                            const relativeDirectory = path.relative(resourceRoot, directory)
-                                .split(path.sep).join("/");
-
-                            for (const entry of entries) {
-                                const absolutePath = path.join(directory, entry.name);
-                                if (entry.isDirectory()) {
-                                    await scanDirectory(absolutePath);
-                                    continue;
-                                }
-                                if (!entry.isFile()) continue;
-
-                                const extension = path.extname(entry.name).toLowerCase();
-                                if (!supportedExtensions.has(extension)) continue;
-
-                                const relativeFile = path.relative(resourceRoot, absolutePath)
-                                    .split(path.sep).join("/");
-                                models.push({
-                                    id: relativeFile,
-                                    name: path.basename(entry.name, extension),
-                                    folder: relativeDirectory,
-                                    file: relativeFile,
-                                    format: extension.slice(1).toUpperCase(),
-                                    thumbnail: thumbnail
-                                        ? [relativeDirectory, thumbnail.name].filter(Boolean).join("/")
-                                        : null
-                                });
-                            }
-                        };
-
-                        await scanDirectory(resourceRoot);
-                        models.sort((a, b) =>
-                            a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name)
+                        const thumbnail = entries.find((entry) =>
+                            entry.isFile() && thumbnailNames.has(entry.name.toLowerCase())
                         );
+                        const relativeDirectory = path.relative(resourceRoot, directory)
+                            .split(path.sep).join("/");
 
-                        response.statusCode = 200;
-                        response.setHeader("Content-Type", "application/json; charset=utf-8");
-                        response.setHeader("Cache-Control", "no-store");
-                        response.end(JSON.stringify({
+                        for (const entry of entries) {
+                            const absolutePath = path.join(directory, entry.name);
+                            if (entry.isDirectory()) {
+                                await scanDirectory(absolutePath);
+                                continue;
+                            }
+                            if (!entry.isFile()) continue;
+
+                            const extension = path.extname(entry.name).toLowerCase();
+                            if (!supportedExtensions.has(extension)) continue;
+
+                            const relativeFile = path.relative(resourceRoot, absolutePath)
+                                .split(path.sep).join("/");
+                            models.push({
+                                id: relativeFile,
+                                name: path.basename(entry.name, extension),
+                                folder: relativeDirectory,
+                                file: relativeFile,
+                                format: extension.slice(1).toUpperCase(),
+                                thumbnail: thumbnail
+                                    ? [relativeDirectory, thumbnail.name].filter(Boolean).join("/")
+                                    : null
+                            });
+                        }
+                    };
+
+                    await scanDirectory(resourceRoot);
+                    models.sort((a, b) =>
+                        a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name)
+                    );
+
+                    response
+                        .status(200)
+                        .set("Cache-Control", "no-store")
+                        .json({
                             version: 1,
                             count: models.length,
                             models
-                        }));
-                    })().catch((error: unknown) => {
-                        console.error("[ModelLibrary] Directory scan failed.", error);
-                        if (!response.headersSent) {
-                            response.statusCode = 500;
-                            response.setHeader("Content-Type", "application/json; charset=utf-8");
-                            response.end(JSON.stringify({
-                                error: "Could not scan the res directory."
-                            }));
-                        }
+                        });
+                } catch (error: unknown) {
+                    console.error("[ModelLibrary] Directory scan failed.", error);
+                    response.status(500).json({
+                        error: "Could not scan the res directory."
                     });
                 }
             });
