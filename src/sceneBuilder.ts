@@ -759,7 +759,7 @@ export class SceneBuilder implements ISceneBuilder {
             left: "10px",
             zIndex: "1000",
             width: "min(340px, calc(100vw - 20px))",
-            maxHeight: "min(70vh, 560px)",
+            maxHeight: "min(82vh, 720px)",
             overflowY: "auto",
             padding: "12px",
             color: "#fff",
@@ -1019,28 +1019,16 @@ export class SceneBuilder implements ISceneBuilder {
             loadModelButton,
             modelStatus
         );
-        document.body.appendChild(modelPanel);
         renderModelOptions("");
 
         // Motion and audio are grouped by their directory. Selecting a folder
         // limits both selectors to files in that exact same folder.
-        const mediaPanel = document.createElement("section");
-        mediaPanel.setAttribute("aria-label", "Motion and audio library");
-        Object.assign(mediaPanel.style, {
-            position: "fixed",
-            top: "min(590px, calc(88px + 70vh))",
-            left: "10px",
-            zIndex: "1000",
-            width: "min(340px, calc(100vw - 20px))",
-            maxHeight: "min(38vh, 300px)",
-            overflowY: "auto",
-            padding: "12px",
-            color: "#fff",
-            background: "rgba(12, 16, 24, 0.9)",
-            border: "1px solid rgba(255,255,255,0.3)",
-            borderRadius: "8px",
-            boxSizing: "border-box",
-            font: "13px/1.4 sans-serif"
+        const mediaSection = document.createElement("div");
+        mediaSection.setAttribute("aria-label", "Motion and audio controls");
+        Object.assign(mediaSection.style, {
+            marginTop: "12px",
+            paddingTop: "10px",
+            borderTop: "1px solid rgba(255,255,255,0.25)"
         });
 
         const mediaTitle = document.createElement("div");
@@ -1263,7 +1251,7 @@ export class SceneBuilder implements ISceneBuilder {
             console.info("[MediaLibrary] Selected audio.", selectedAudio);
         });
 
-        mediaPanel.append(
+        mediaSection.append(
             mediaTitle,
             createMediaLabel("Folder (motion and audio are paired by folder)"),
             folderSelect,
@@ -1275,7 +1263,8 @@ export class SceneBuilder implements ISceneBuilder {
             loadAudioButton,
             mediaStatus
         );
-        document.body.appendChild(mediaPanel);
+        modelPanel.appendChild(mediaSection);
+        document.body.appendChild(modelPanel);
 
         return scene;
     }
