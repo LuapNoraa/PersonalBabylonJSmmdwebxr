@@ -1195,7 +1195,7 @@ export class SceneBuilder implements ISceneBuilder {
             if (
                 normalizedFile.startsWith("/") ||
                 normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                !/\\.bvmd$/i.test(normalizedFile)
+                !/\.bvmd$/i.test(normalizedFile)
             ) {
                 mediaStatus.textContent = "Rejected an invalid motion path.";
                 return;
@@ -1255,7 +1255,7 @@ export class SceneBuilder implements ISceneBuilder {
             if (
                 normalizedFile.startsWith("/") ||
                 normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                !/\\.(wav|mp3|ogg|m4a|aac|flac)$/i.test(normalizedFile)
+                !/\.(wav|mp3|ogg|m4a|aac|flac)$/i.test(normalizedFile)
             ) {
                 mediaStatus.textContent = "Rejected an invalid audio path.";
                 return;
