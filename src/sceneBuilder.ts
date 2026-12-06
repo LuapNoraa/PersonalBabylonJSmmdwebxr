@@ -1048,12 +1048,18 @@ export class SceneBuilder implements ISceneBuilder {
                     materialProxyConstructor: MmdStandardMaterialProxy
                 });
 
-                // Replace the previous model only after the new one has loaded successfully.
-                if (activeMmdModel) {
-                    mmdRuntime.destroyMmdModel(activeMmdModel);
+                // Remove every imported node from the previous AssetContainer.
+                // destroyMmdModel removes runtime registrations and disposes the
+                // resources it manages, but the container can still own additional
+                // imported scene entries. Do not dispose the container as that can
+                // double-dispose resources already released by the MMD runtime.
+                const previousContainer = activeContainer;
+                const previousMmdModel = activeMmdModel;
+                previousContainer?.removeAllFromScene();
+                if (previousMmdModel) {
+                    mmdRuntime.destroyMmdModel(previousMmdModel);
                 }
-                // destroyMmdModel releases the previous model's managed resources.
-                // Do not dispose its AssetContainer again, which owns those same meshes/materials.
+
                 activeContainer = nextContainer;
                 activeMmdModel = nextMmdModel;
                 nextContainer = null;
