@@ -1014,8 +1014,7 @@ export class SceneBuilder implements ISceneBuilder {
         );
         renderModelOptions("");
 
-        // Motion and audio are grouped by their directory. Selecting a folder
-        // limits both selectors to files in that exact same folder.
+        // Select one folder to load its motion files and audio together.
         const mediaSection = document.createElement("div");
         mediaSection.setAttribute("aria-label", "Motion and audio controls");
         Object.assign(mediaSection.style, {
@@ -1195,6 +1194,7 @@ export class SceneBuilder implements ISceneBuilder {
             mediaStatus
         );
 
+        modelPanel.appendChild(mediaSection);
         document.body.appendChild(modelPanel);
 
         return scene;
