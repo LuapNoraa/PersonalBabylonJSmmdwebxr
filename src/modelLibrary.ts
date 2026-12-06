@@ -16,7 +16,7 @@ export interface IModelCatalog {
 export async function fetchModelCatalog(): Promise<IModelCatalog> {
     const response = await fetch("/api/models", {
         headers: {
-            Accept: "application/json"
+            accept: "application/json"
         },
         cache: "no-store"
     });
