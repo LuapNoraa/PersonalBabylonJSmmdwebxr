@@ -893,7 +893,7 @@ export class SceneBuilder implements ISceneBuilder {
             if (!selectedEntry || modelLoadInProgress) return;
 
             // Only accept catalogue-relative paths with supported MMD extensions.
-            const normalizedFile = selectedEntry.file.replace(/\\\\/g, "/");
+            const normalizedFile = selectedEntry.file.replace(/\\/g, "/");
             if (
                 normalizedFile.startsWith("/") ||
                 normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
