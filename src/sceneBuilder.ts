@@ -1123,7 +1123,6 @@ export class SceneBuilder implements ISceneBuilder {
 
         const populateMediaOptions = (): void => {
             const selectedFolder = getSelectedMediaFolder();
-            motionSelect.replaceChildren();
 
             const selectedAudio = selectedFolder?.audio[0];
             audioFileLabel.textContent = selectedAudio
