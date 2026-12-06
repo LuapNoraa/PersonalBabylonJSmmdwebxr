@@ -152,7 +152,6 @@ export class SceneBuilder implements ISceneBuilder {
         mmdRuntime.setAudioPlayer(audioPlayer);
 
         let activeAnimation: MmdAnimation | null = null;
-        let hasActiveMotion = false;
         let cameraAnimationRegistered = false;
 
         // create youtube like player control
@@ -615,10 +614,6 @@ export class SceneBuilder implements ISceneBuilder {
 
                     console.log("[AA] XR layer antialias:", layer?.antialias);
 
-                    if (activeMmdModel && hasActiveMotion) {
-                        mmdRuntime.playAnimation();
-                    }
-
                     scene.activeCameras = [
                         webXrExperience.baseExperience.camera
                     ];
@@ -979,8 +974,6 @@ export class SceneBuilder implements ISceneBuilder {
                         mmdRuntime.addAnimatable(mmdCamera);
                         cameraAnimationRegistered = true;
                     }
-                    hasActiveMotion = true;
-                    mmdRuntime.playAnimation();
                 }
 
                 const bounds = modelMesh.getBoundingInfo().boundingSphere;
@@ -1032,26 +1025,15 @@ export class SceneBuilder implements ISceneBuilder {
         });
 
         const mediaTitle = document.createElement("div");
-        mediaTitle.textContent = "Motion and audio";
+        mediaTitle.textContent = "Motion + audio";
         Object.assign(mediaTitle.style, {
             fontSize: "15px",
             fontWeight: "700",
             marginBottom: "8px"
         });
 
-        const createMediaLabel = (text: string): HTMLLabelElement => {
-            const label = document.createElement("label");
-            label.textContent = text;
-            Object.assign(label.style, {
-                display: "block",
-                margin: "7px 0 4px",
-                fontWeight: "600"
-            });
-            return label;
-        };
-
         const folderSelect = document.createElement("select");
-        folderSelect.setAttribute("aria-label", "Media folder");
+        folderSelect.setAttribute("aria-label", "Motion and audio folder");
         Object.assign(folderSelect.style, {
             width: "100%",
             padding: "7px",
@@ -1061,43 +1043,13 @@ export class SceneBuilder implements ISceneBuilder {
             borderRadius: "4px"
         });
 
-
-
-        const audioFileLabel = document.createElement("div");
-        audioFileLabel.setAttribute("aria-live", "polite");
-        Object.assign(audioFileLabel.style, {
-            width: "100%",
-            minHeight: "34px",
-            padding: "7px",
-            color: "#fff",
-            background: "#202630",
-            border: "1px solid rgba(255,255,255,0.3)",
-            borderRadius: "4px",
-            boxSizing: "border-box",
-            overflowWrap: "anywhere"
-        });
-
-        const loadMotionButton = document.createElement("button");
-        loadMotionButton.type = "button";
-        loadMotionButton.textContent = "Load all motions";
-        Object.assign(loadMotionButton.style, {
+        const loadFolderButton = document.createElement("button");
+        loadFolderButton.type = "button";
+        loadFolderButton.textContent = "Load folder";
+        Object.assign(loadFolderButton.style, {
             width: "100%",
             padding: "8px 10px",
             marginTop: "8px",
-            color: "#fff",
-            background: "#2865a8",
-            border: "0",
-            borderRadius: "4px",
-            cursor: "pointer"
-        });
-
-        const loadAudioButton = document.createElement("button");
-        loadAudioButton.type = "button";
-        loadAudioButton.textContent = "Use selected audio";
-        Object.assign(loadAudioButton.style, {
-            width: "100%",
-            padding: "8px 10px",
-            marginTop: "6px",
             color: "#fff",
             background: "#2865a8",
             border: "0",
@@ -1109,7 +1061,7 @@ export class SceneBuilder implements ISceneBuilder {
         mediaStatus.setAttribute("role", "status");
         mediaStatus.setAttribute("aria-live", "polite");
         mediaStatus.textContent = mediaCatalog.folders.length > 0
-            ? "Choose a folder, then select a motion and audio file."
+            ? "Choose a folder to load its motions and audio."
             : "No supported motion/audio files found under /res.";
         Object.assign(mediaStatus.style, {
             marginTop: "7px",
@@ -1121,18 +1073,6 @@ export class SceneBuilder implements ISceneBuilder {
         const getSelectedMediaFolder = (): IMediaFolderEntry | undefined =>
             mediaCatalog.folders.find((entry) => entry.folder === folderSelect.value);
 
-        const populateMediaOptions = (): void => {
-            const selectedFolder = getSelectedMediaFolder();
-
-            const selectedAudio = selectedFolder?.audio[0];
-            audioFileLabel.textContent = selectedAudio
-                ? `${selectedAudio.name} (${selectedAudio.format})`
-                : "No audio file in this folder";
-
-            loadMotionButton.disabled = !selectedFolder?.motions.length;
-            loadAudioButton.disabled = !selectedAudio;
-        };
-
         for (const entry of mediaCatalog.folders) {
             const option = document.createElement("option");
             option.value = entry.folder;
@@ -1140,45 +1080,59 @@ export class SceneBuilder implements ISceneBuilder {
             folderSelect.appendChild(option);
         }
 
-        folderSelect.addEventListener("change", populateMediaOptions);
-        populateMediaOptions();
+        loadFolderButton.disabled = mediaCatalog.folders.length === 0;
 
-        let motionLoadInProgress = false;
-        loadMotionButton.addEventListener("click", async () => {
+        let mediaLoadInProgress = false;
+        loadFolderButton.addEventListener("click", async () => {
             const selectedFolder = getSelectedMediaFolder();
-            const motionEntries = selectedFolder?.motions ?? [];
-            if (motionEntries.length === 0 || motionLoadInProgress) return;
+            if (!selectedFolder || mediaLoadInProgress) return;
 
-            const orderedEntries = [...motionEntries].sort((left, right) => {
-                const lipSyncPattern = /lip[\s_-]*sync|lip|face|facial|表情|リップ|口パク/i;
-                const leftIsLipSync = lipSyncPattern.test(left.name);
-                const rightIsLipSync = lipSyncPattern.test(right.name);
-                return Number(rightIsLipSync) - Number(leftIsLipSync);
-            });
-
-            const normalizedFiles = orderedEntries.map((entry) => {
-                const normalizedFile = entry.file.replace(/\\/g, "/");
-                if (
-                    normalizedFile.startsWith("/") ||
-                    normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                    !/\.(bvmd|vmd)$/i.test(normalizedFile)
-                ) {
-                    throw new Error(`Rejected invalid motion path: ${entry.file}`);
-                }
-                return {
-                    entry,
-                    normalizedFile,
-                    url: `res/${normalizedFile.split("/").map(encodeURIComponent).join("/")}`,
-                    extension: normalizedFile.slice(normalizedFile.lastIndexOf(".")).toLowerCase()
-                };
-            });
-
-            motionLoadInProgress = true;
-            loadMotionButton.disabled = true;
-            loadMotionButton.textContent = "Loading all motions...";
-            mediaStatus.textContent = `Loading ${normalizedFiles.length} motion file(s)...`;
+            mediaLoadInProgress = true;
+            loadFolderButton.disabled = true;
+            loadFolderButton.textContent = "Loading folder...";
+            mediaStatus.textContent = `Loading media from ${selectedFolder.folder || "/"}...`;
 
             try {
+                const orderedEntries = [...selectedFolder.motions].sort((left, right) => {
+                    const lipSyncPattern = /lip[\s_-]*sync|lip|face|facial|表情|リップ|口パク/i;
+                    const leftIsLipSync = lipSyncPattern.test(left.name);
+                    const rightIsLipSync = lipSyncPattern.test(right.name);
+                    return Number(rightIsLipSync) - Number(leftIsLipSync);
+                });
+
+                const normalizedFiles = orderedEntries.map((entry) => {
+                    const normalizedFile = entry.file.replace(/\\/g, "/");
+                    if (
+                        normalizedFile.startsWith("/") ||
+                        normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
+                        !/\.(bvmd|vmd)$/i.test(normalizedFile)
+                    ) {
+                        throw new Error(`Rejected invalid motion path: ${entry.file}`);
+                    }
+                    return {
+                        url: `res/${normalizedFile.split("/").map(encodeURIComponent).join("/")}`,
+                        extension: normalizedFile.slice(normalizedFile.lastIndexOf(".")).toLowerCase()
+                    };
+                });
+
+                const selectedAudio = selectedFolder.audio[0];
+                let audioUrl: string | null = null;
+                if (selectedAudio) {
+                    const normalizedAudio = selectedAudio.file.replace(/\\/g, "/");
+                    if (
+                        normalizedAudio.startsWith("/") ||
+                        normalizedAudio.split("/").some((segment) => segment === "." || segment === "..") ||
+                        !/\.(wav|mp3|ogg|m4a|aac|flac)$/i.test(normalizedAudio)
+                    ) {
+                        throw new Error(`Rejected invalid audio path: ${selectedAudio.file}`);
+                    }
+                    audioUrl = `res/${normalizedAudio.split("/").map(encodeURIComponent).join("/")}`;
+                }
+
+                if (normalizedFiles.length === 0) {
+                    throw new Error("This folder does not contain any supported motion files.");
+                }
+
                 const bvmdFiles = normalizedFiles.filter((file) => file.extension === ".bvmd");
                 const vmdFiles = normalizedFiles.filter((file) => file.extension === ".vmd");
                 if (bvmdFiles.length > 0 && vmdFiles.length > 0) {
@@ -1206,62 +1160,41 @@ export class SceneBuilder implements ISceneBuilder {
                         mmdRuntime.addAnimatable(mmdCamera);
                         cameraAnimationRegistered = true;
                     }
-
-                    hasActiveMotion = true;
-                    mmdRuntime.playAnimation();
-                } else {
-                    hasActiveMotion = true;
                 }
 
-                mediaStatus.textContent = activeMmdModel
-                    ? `Loaded ${normalizedFiles.length} motion file(s) into one animation.`
-                    : `Loaded ${normalizedFiles.length} motion file(s). Load a model to apply them.`;
-                console.info("[MediaLibrary] Loaded combined motion files.", orderedEntries);
+                if (audioUrl) {
+                    audioPlayer.source = audioUrl;
+                }
+
+                const loadedParts = [
+                    `${normalizedFiles.length} motion file(s)`,
+                    selectedAudio ? `audio: ${selectedAudio.name}` : "no audio file"
+                ];
+                mediaStatus.textContent = `Loaded ${loadedParts.join(" and ")}. Press Play when ready.`;
+                console.info("[MediaLibrary] Loaded folder media.", {
+                    folder: selectedFolder.folder,
+                    motions: orderedEntries,
+                    audio: selectedAudio ?? null
+                });
             } catch (error) {
-                console.error("[MediaLibrary] Motion loading failed.", error);
+                console.error("[MediaLibrary] Folder media loading failed.", error);
                 mediaStatus.textContent = error instanceof Error
-                    ? `Motion load failed: ${error.message}`
-                    : `Motion load failed: ${String(error)}`;
+                    ? `Load failed: ${error.message}`
+                    : `Load failed: ${String(error)}`;
             } finally {
-                motionLoadInProgress = false;
-                loadMotionButton.disabled = false;
-                loadMotionButton.textContent = "Load all motions";
+                mediaLoadInProgress = false;
+                loadFolderButton.disabled = false;
+                loadFolderButton.textContent = "Load folder";
             }
-        });
-
-        loadAudioButton.addEventListener("click", () => {
-            const selectedFolder = getSelectedMediaFolder();
-            const selectedAudio = selectedFolder?.audio[0];
-            if (!selectedAudio) return;
-
-            const normalizedFile = selectedAudio.file.replace(/\\/g, "/");
-            if (
-                normalizedFile.startsWith("/") ||
-                normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
-                !/\.(wav|mp3|ogg|m4a|aac|flac)$/i.test(normalizedFile)
-            ) {
-                mediaStatus.textContent = "Rejected an invalid audio path.";
-                return;
-            }
-
-            const audioPath = normalizedFile.split("/").map(encodeURIComponent).join("/");
-            audioPlayer.source = `res/${audioPath}`;
-            mediaStatus.textContent = `Audio selected: ${selectedAudio.name}. Use the player controls to play.`;
-            console.info("[MediaLibrary] Selected audio.", selectedAudio);
         });
 
         mediaSection.append(
             mediaTitle,
-            createMediaLabel("Folder (motion and audio are paired by folder)"),
             folderSelect,
-            createMediaLabel("Motion"),
-            loadMotionButton,
-            createMediaLabel("Audio"),
-            audioFileLabel,
-            loadAudioButton,
+            loadFolderButton,
             mediaStatus
         );
-        modelPanel.appendChild(mediaSection);
+
         document.body.appendChild(modelPanel);
 
         return scene;
