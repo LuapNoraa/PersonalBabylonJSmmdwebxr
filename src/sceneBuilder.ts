@@ -48,6 +48,8 @@ import { ArcRotateCamera } from "@babylonjs/core/Cameras/arcRotateCamera";
 import type { AbstractEngine } from "@babylonjs/core/Engines/abstractEngine";
 import { DirectionalLight } from "@babylonjs/core/Lights/directionalLight";
 import { HemisphericLight } from "@babylonjs/core/Lights/hemisphericLight";
+import { LoadAssetContainerAsync } from "@babylonjs/core/Loading/sceneLoader";
+import type { AssetContainer } from "@babylonjs/core/assetContainer";
 import { Color3, Color4 } from "@babylonjs/core/Maths/math.color";
 import { Quaternion, Vector3 } from "@babylonjs/core/Maths/math.vector";
 import { TransformNode } from "@babylonjs/core/Meshes/transformNode";
@@ -63,12 +65,16 @@ import { WebXRSessionManager } from "@babylonjs/core/XR/webXRSessionManager";
 import havokPhysics from "@babylonjs/havok";
 // import { ShowInspector } from "@babylonjs/inspector";
 import { GetMmdWasmInstance, MmdPhysics, MmdWasmInstanceTypeMR, MmdWasmRuntime } from "babylon-mmd";
+import { MmdStandardMaterialBuilder } from "babylon-mmd/esm/Loader/mmdStandardMaterialBuilder";
+import type { MmdMesh } from "babylon-mmd/esm/Runtime/mmdMesh";
+import { MmdStandardMaterialProxy } from "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 // import { SdefInjector } from "babylon-mmd/esm/Loader/sdefInjector";
 import { StreamAudioPlayer } from "babylon-mmd/esm/Runtime/Audio/streamAudioPlayer";
 import { MmdCamera } from "babylon-mmd/esm/Runtime/mmdCamera";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
 import { fetchModelCatalog } from "./modelLibrary";
+import type { IModelCatalogEntry } from "./modelLibrary";
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
@@ -153,8 +159,10 @@ export class SceneBuilder implements ISceneBuilder {
         // Discover available models for the library UI, but do not load one
         // automatically. Model loading will happen only after the user selects
         // an entry from the model library.
+        let modelEntries: IModelCatalogEntry[] = [];
         try {
             const modelCatalog = await fetchModelCatalog();
+            modelEntries = modelCatalog.models;
             console.info(
                 `[ModelLibrary] Discovered ${modelCatalog.count} supported model files.`,
                 modelCatalog.models
@@ -175,24 +183,10 @@ export class SceneBuilder implements ISceneBuilder {
 
         let xrWorldScalingFactor = 1;
 
-        // optimize scene when all assets are loaded (unstable)
-        scene.onAfterRenderObservable.addOnce(() => {
-            scene.freezeMaterials();
-
-            const meshes = scene.meshes;
-            for (let i = 0, len = meshes.length; i < len; ++i) {
-                const mesh = meshes[i];
-                mesh.doNotSyncBoundingInfo = true;
-                mesh.isPickable = false;
-                // mesh.alwaysSelectAsActiveMesh = true;
-            }
-
-            scene.skipPointerMovePicking = true;
-            scene.skipPointerDownPicking = true;
-            scene.skipPointerUpPicking = true;
-            // scene.skipFrustumClipping = true;
-            scene.blockMaterialDirtyMechanism = true;
-        });
+        // Keep the scene mutable until a model is selected and its materials are created.
+        scene.skipPointerMovePicking = true;
+        scene.skipPointerDownPicking = true;
+        scene.skipPointerUpPicking = true;
 
         scene.activeCameras = [mmdCamera];
 
@@ -733,6 +727,271 @@ export class SceneBuilder implements ISceneBuilder {
         });
 
         document.body.appendChild(sphereMapSelect);
+
+        // Model library UI: models are loaded only after an explicit selection.
+        let activeContainer: AssetContainer | null = null;
+        let activeMmdModel: ReturnType<typeof mmdRuntime.createMmdModel> | null = null;
+        let modelLoadInProgress = false;
+
+        const modelPanel = document.createElement("section");
+        modelPanel.setAttribute("aria-label", "MMD model library");
+        Object.assign(modelPanel.style, {
+            position: "fixed",
+            top: "88px",
+            left: "10px",
+            zIndex: "1000",
+            width: "min(340px, calc(100vw - 20px))",
+            maxHeight: "min(70vh, 560px)",
+            overflowY: "auto",
+            padding: "12px",
+            color: "#fff",
+            background: "rgba(12, 16, 24, 0.9)",
+            border: "1px solid rgba(255,255,255,0.3)",
+            borderRadius: "8px",
+            boxSizing: "border-box",
+            font: "13px/1.4 sans-serif"
+        });
+
+        const modelPanelTitle = document.createElement("div");
+        modelPanelTitle.textContent = "Model library";
+        Object.assign(modelPanelTitle.style, {
+            fontSize: "15px",
+            fontWeight: "700",
+            marginBottom: "8px"
+        });
+
+        const modelSearchInput = document.createElement("input");
+        modelSearchInput.type = "search";
+        modelSearchInput.placeholder = "Search models...";
+        modelSearchInput.setAttribute("aria-label", "Search models");
+        Object.assign(modelSearchInput.style, {
+            width: "100%",
+            boxSizing: "border-box",
+            padding: "7px 8px",
+            marginBottom: "8px",
+            color: "#fff",
+            background: "rgba(255,255,255,0.1)",
+            border: "1px solid rgba(255,255,255,0.3)",
+            borderRadius: "4px"
+        });
+
+        const modelSelect = document.createElement("select");
+        modelSelect.setAttribute("aria-label", "Select an MMD model");
+        modelSelect.size = 7;
+        Object.assign(modelSelect.style, {
+            display: "block",
+            width: "100%",
+            minHeight: "150px",
+            boxSizing: "border-box",
+            padding: "4px",
+            color: "#fff",
+            background: "#202630",
+            border: "1px solid rgba(255,255,255,0.3)",
+            borderRadius: "4px"
+        });
+
+        const modelPreview = document.createElement("div");
+        Object.assign(modelPreview.style, {
+            display: "flex",
+            gap: "10px",
+            alignItems: "center",
+            minHeight: "72px",
+            marginTop: "8px"
+        });
+
+        const modelThumbnail = document.createElement("img");
+        modelThumbnail.alt = "Selected model thumbnail";
+        Object.assign(modelThumbnail.style, {
+            display: "none",
+            width: "64px",
+            height: "64px",
+            objectFit: "cover",
+            borderRadius: "4px",
+            background: "rgba(255,255,255,0.08)"
+        });
+
+        const modelDetails = document.createElement("div");
+        modelDetails.textContent = modelEntries.length > 0
+            ? `${modelEntries.length} models found in /res`
+            : "No models found. Add BPMX, PMX, or PMD files under /res.";
+        modelDetails.style.minWidth = "0";
+        modelDetails.style.overflowWrap = "anywhere";
+
+        modelPreview.append(modelThumbnail, modelDetails);
+
+        const loadModelButton = document.createElement("button");
+        loadModelButton.type = "button";
+        loadModelButton.textContent = "Load selected model";
+        Object.assign(loadModelButton.style, {
+            width: "100%",
+            padding: "8px 10px",
+            marginTop: "8px",
+            color: "#fff",
+            background: "#2865a8",
+            border: "0",
+            borderRadius: "4px",
+            cursor: "pointer"
+        });
+
+        const modelStatus = document.createElement("div");
+        modelStatus.setAttribute("role", "status");
+        modelStatus.setAttribute("aria-live", "polite");
+        modelStatus.textContent = modelEntries.length > 0
+            ? "Choose a model, then select Load."
+            : "The model catalogue is empty or unavailable.";
+        Object.assign(modelStatus.style, {
+            minHeight: "18px",
+            marginTop: "7px",
+            opacity: "0.85",
+            overflowWrap: "anywhere"
+        });
+
+        const renderModelOptions = (filterText: string): void => {
+            const query = filterText.trim().toLocaleLowerCase();
+            const filteredEntries = modelEntries.filter((entry) =>
+                `${entry.name} ${entry.folder} ${entry.format}`.toLocaleLowerCase().includes(query)
+            );
+            modelSelect.replaceChildren();
+
+            for (const entry of filteredEntries) {
+                const option = document.createElement("option");
+                option.value = entry.id;
+                option.textContent = `${entry.name} — ${entry.format} — ${entry.folder || "/"}`;
+                modelSelect.appendChild(option);
+            }
+
+            if (filteredEntries.length > 0) {
+                modelSelect.selectedIndex = 0;
+                updateModelPreview();
+            } else {
+                modelThumbnail.removeAttribute("src");
+                modelThumbnail.style.display = "none";
+                modelDetails.textContent = "No matching models.";
+            }
+        };
+
+        const updateModelPreview = (): void => {
+            const selectedEntry = modelEntries.find((entry) => entry.id === modelSelect.value);
+            if (!selectedEntry) return;
+
+            modelDetails.textContent = `${selectedEntry.name}\n${selectedEntry.folder || "/"} • ${selectedEntry.format}`;
+            if (selectedEntry.thumbnail) {
+                const thumbnailPath = selectedEntry.thumbnail.split("/").map(encodeURIComponent).join("/");
+                modelThumbnail.src = `/res/${thumbnailPath}`;
+                modelThumbnail.style.display = "block";
+            } else {
+                modelThumbnail.removeAttribute("src");
+                modelThumbnail.style.display = "none";
+            }
+        };
+
+        modelSearchInput.addEventListener("input", () => renderModelOptions(modelSearchInput.value));
+        modelSelect.addEventListener("change", updateModelPreview);
+
+        loadModelButton.addEventListener("click", async () => {
+            const selectedEntry = modelEntries.find((entry) => entry.id === modelSelect.value);
+            if (!selectedEntry || modelLoadInProgress) return;
+
+            // Only accept catalogue-relative paths with supported MMD extensions.
+            const normalizedFile = selectedEntry.file.replace(/\\\\/g, "/");
+            if (
+                normalizedFile.startsWith("/") ||
+                normalizedFile.split("/").some((segment) => segment === "." || segment === "..") ||
+                !/\\.(bpmx|pmx|pmd)$/i.test(normalizedFile)
+            ) {
+                modelStatus.textContent = "Rejected an invalid model path from the catalogue.";
+                return;
+            }
+
+            modelLoadInProgress = true;
+            loadModelButton.disabled = true;
+            loadModelButton.textContent = "Loading...";
+            modelStatus.textContent = `Loading ${selectedEntry.name}...`;
+            scene.unfreezeMaterials();
+            scene.blockMaterialDirtyMechanism = false;
+
+            let nextContainer: AssetContainer | null = null;
+            try {
+                const materialBuilder = new MmdStandardMaterialBuilder();
+                materialBuilder.loadOutlineRenderingProperties = (): void => {};
+
+                const modelPath = normalizedFile.split("/").map(encodeURIComponent).join("/");
+                nextContainer = await LoadAssetContainerAsync(
+                    `res/${modelPath}`,
+                    scene,
+                    {
+                        pluginOptions: {
+                            mmdmodel: {
+                                materialBuilder
+                            }
+                        }
+                    }
+                );
+
+                const modelMesh = nextContainer.meshes[0] as MmdMesh | undefined;
+                if (!modelMesh) {
+                    throw new Error("The selected file did not contain an MMD model mesh.");
+                }
+
+                nextContainer.addAllToScene();
+                modelMesh.parent = mmdRoot;
+
+                const nextMmdModel = mmdRuntime.createMmdModel(modelMesh, {
+                    trimMetadata: false,
+                    buildPhysics: true,
+                    materialProxyConstructor: MmdStandardMaterialProxy
+                });
+
+                // Replace the previous model only after the new one has loaded successfully.
+                if (activeMmdModel) {
+                    mmdRuntime.destroyMmdModel(activeMmdModel);
+                }
+                if (activeContainer) {
+                    activeContainer.dispose();
+                }
+
+                activeContainer = nextContainer;
+                activeMmdModel = nextMmdModel;
+                nextContainer = null;
+
+                const bounds = modelMesh.getBoundingInfo().boundingSphere;
+                camera.setTarget(bounds.centerWorld);
+                camera.radius = Math.max(bounds.radiusWorld * 3.5, 5);
+                if (!immersiveArActive) {
+                    activeView = "camera";
+                    scene.activeCameras = [camera];
+                    if (cameraToggleButton) cameraToggleButton.textContent = activeView;
+                }
+
+                for (const mesh of activeContainer.meshes) {
+                    mesh.isPickable = false;
+                }
+
+                modelStatus.textContent = `Loaded: ${selectedEntry.name}`;
+                console.info("[ModelLibrary] Loaded model.", selectedEntry);
+            } catch (error) {
+                nextContainer?.dispose();
+                console.error("[ModelLibrary] Model loading failed.", error);
+                modelStatus.textContent = error instanceof Error
+                    ? `Load failed: ${error.message}`
+                    : `Load failed: ${String(error)}`;
+            } finally {
+                modelLoadInProgress = false;
+                loadModelButton.disabled = false;
+                loadModelButton.textContent = "Load selected model";
+            }
+        });
+
+        modelPanel.append(
+            modelPanelTitle,
+            modelSearchInput,
+            modelSelect,
+            modelPreview,
+            loadModelButton,
+            modelStatus
+        );
+        document.body.appendChild(modelPanel);
+        renderModelOptions("");
 
         return scene;
     }
