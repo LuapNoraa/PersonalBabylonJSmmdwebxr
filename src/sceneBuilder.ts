@@ -76,6 +76,7 @@ import { MmdStandardMaterialProxy } from
     "babylon-mmd/esm/Runtime/mmdStandardMaterialProxy";
 import { MmdPlayerControl } from "babylon-mmd/esm/Runtime/Util/mmdPlayerControl";
 
+import { fetchModelCatalog } from "./modelLibrary";
 import type { ISceneBuilder } from "./baseRuntime";
 // import { PerformanceProfiler } from "./performanceProfiler";
 import {
@@ -165,6 +166,19 @@ export class SceneBuilder implements ISceneBuilder {
             loadingTexts[updateIndex] = text;
             engine.loadingUIText = "<br/><br/><br/><br/>" + loadingTexts.join("<br/><br/>");
         };
+
+        try {
+            const modelCatalog = await fetchModelCatalog();
+            console.info(
+                `[ModelLibrary] Discovered ${modelCatalog.count} supported model files.`,
+                modelCatalog.models
+            );
+        } catch (error) {
+            console.warn(
+                "[ModelLibrary] Could not retrieve the model catalogue; using the current default model.",
+                error
+            );
+        }
 
         const materialBuilder = new MmdStandardMaterialBuilder();
         materialBuilder.loadOutlineRenderingProperties = (): void => {};
