@@ -146,6 +146,69 @@ export default (env: any): webpack.Configuration & { devServer?: WebpackDevServe
                 }
             });
 
+            devServer.app.get("/api/media", async (_request, response): Promise<void> => {
+                try {
+                    const resourceRoot = path.resolve(__dirname, "res");
+                    const motionExtensions = new Set([".bvmd"]);
+                    const audioExtensions = new Set([".wav", ".mp3", ".ogg", ".m4a", ".aac", ".flac"]);
+                    const folderMap = new Map<string, {
+                        folder: string;
+                        motions: { id: string; name: string; file: string; format: string }[];
+                        audio: { id: string; name: string; file: string; format: string }[];
+                    }>();
+
+                    const scanDirectory = async (directory: string): Promise<void> => {
+                        const entries = await readdir(directory, { withFileTypes: true });
+                        entries.sort((a, b) => a.name.localeCompare(b.name));
+                        const relativeDirectory = path.relative(resourceRoot, directory)
+                            .split(path.sep).join("/");
+                        for (const entry of entries) {
+                            const absolutePath = path.join(directory, entry.name);
+                            if (entry.isDirectory()) {
+                                await scanDirectory(absolutePath);
+                                continue;
+                            }
+                            if (!entry.isFile()) continue;
+
+                            const extension = path.extname(entry.name).toLowerCase();
+                            const isMotion = motionExtensions.has(extension);
+                            const isAudio = audioExtensions.has(extension);
+                            if (!isMotion && !isAudio) continue;
+
+                            let folderEntry = folderMap.get(relativeDirectory);
+                            if (!folderEntry) {
+                                folderEntry = { folder: relativeDirectory, motions: [], audio: [] };
+                                folderMap.set(relativeDirectory, folderEntry);
+                            }
+
+                            const relativeFile = path.relative(resourceRoot, absolutePath)
+                                .split(path.sep).join("/");
+                            const mediaEntry = {
+                                id: relativeFile,
+                                name: path.basename(entry.name, extension),
+                                file: relativeFile,
+                                format: extension.slice(1).toUpperCase()
+                            };
+                            if (isMotion) folderEntry.motions.push(mediaEntry);
+                            if (isAudio) folderEntry.audio.push(mediaEntry);
+                        }
+                    };
+
+                    await scanDirectory(resourceRoot);
+                    const folders = [...folderMap.values()]
+                        .sort((a, b) => a.folder.localeCompare(b.folder));
+                    response
+                        .status(200)
+                        .set("Cache-Control", "no-store")
+                        .json({ version: 1, folders });
+                } catch (error: unknown) {
+                    console.error("[MediaLibrary] Directory scan failed.", error);
+                    response.status(500).json({
+                        error: "Could not scan motion and audio files under res."
+                    });
+                }
+            });
+
             return middlewares;
         },
         host: "0.0.0.0",
